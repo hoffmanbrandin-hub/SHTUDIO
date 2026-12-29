@@ -1,0 +1,103 @@
+// Does the real app work? Starts it, makes a project, draws, pops a panel out, exports, and closes it.
+//   node smoke.mjs                     the code in this folder (needs SHTUDIO_PYTHON and ffmpeg on the PATH)
+//   node smoke.mjs dist/.../Shtudio.exe   a built app
+import { _electron as electron } from "playwright-core";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { fileURLToPath } from "url";
+
+const here = path.dirname(fileURLToPath(import.meta.url)), exe = process.argv[2];
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "shtudio-smoke-")), lib = path.join(tmp, "library"), out = path.join(tmp, "out");
+const profile = "--user-data-dir=" + path.join(tmp, "profile"); // (its own: window layouts are remembered between runs)
+const PORT = 8791, home = `http://127.0.0.1:${PORT}`;
+fs.mkdirSync(path.join(lib, "Sounds"), { recursive: true }), fs.mkdirSync(out);
+const ok = (what, yes, more = "") => {
+  console.log((yes ? "ok    " : "FAIL  ") + what, more);
+  if (!yes) process.exitCode = 1;
+};
+const until = async (what, fn, secs = 60) => {
+  for (const end = Date.now() + secs * 1000; Date.now() < end; await new Promise((r) => setTimeout(r, 250))) if (await fn().catch(() => 0)) return ok(what, true);
+  ok(what, false, `(not within ${secs} s)`);
+};
+const t0 = Date.now();
+const app = await electron.launch({
+  ...(exe ? { executablePath: path.resolve(exe), args: [profile] } : { args: [here, profile, ...(process.platform === "linux" ? ["--no-sandbox"] : [])] }),
+  env: { ...process.env, SHTUDIO_PORT: String(PORT), SHTUDIO_LIBRARY: lib },
+});
+const errs = [];
+app.on("window", (w) => (w.on("pageerror", (e) => errs.push(String(e))), w.on("dialog", () => {}))); // (dialogs: the app asks, not Playwright)
+try {
+  const launcher = await app.firstWindow();
+  await launcher.waitForURL(home + "/**", { timeout: 60000 });
+  ok("launcher opens", true, `${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  const st = await launcher.evaluate(() => fetch("/api/state").then((r) => r.json()));
+  ok("finds its own ffmpeg", st.ffmpeg);
+
+  // New blank project: asks for a name (our own prompt window), then opens the Studio in a window
+  const asked = app.waitForEvent("window");
+  launcher.click('.tile[data-size="1920x1080"]').catch(() => {});
+  const ask = await asked;
+  await ask.waitForSelector("#v");
+  await ask.waitForFunction(() => document.getElementById("m").textContent);
+  ok("asks for a name", (await ask.textContent("#m")).includes("Name your project"));
+  await ask.fill("#v", "Smoke test");
+  await ask.click('button[type="submit"]').catch(() => {});
+  let studio;
+  await until("the project opens in its own window", async () => (studio = app.windows().find((w) => w.url().includes("studio.html"))));
+  await studio.waitForFunction(() => window.studioTest?.ready(), null, { timeout: 60000 });
+  ok("the name was kept", decodeURIComponent(studio.url()).includes("Smoke test"));
+
+  await studio.waitForTimeout(1000); // (the new window settles into its size)
+  const at = (x, y) => studio.evaluate(([a, b]) => window.studioTest.toScreen(a, b), [x, y]);
+  await until("draws a line", async () => { // (again if the first press only gave the new window the focus)
+    await studio.click('#t-pen');
+    await studio.mouse.move(...(await at(20, 30)));
+    await studio.mouse.down();
+    await studio.mouse.move(...(await at(70, 60)), { steps: 12 });
+    await studio.mouse.up();
+    await studio.waitForTimeout(300);
+    return studio.evaluate(() => window.studioTest.scene().layers.length > 0);
+  }, 20);
+
+  const n = app.windows().length;
+  await studio.keyboard.press("F4");
+  await studio.waitForTimeout(400);
+  ok("Graph window opens", await studio.evaluate(() => !!document.querySelector(".win-t")));
+  await studio.evaluate(() => [...document.querySelectorAll('[data-wa="pop"]')].filter((b) => b.offsetParent).at(-1).click());
+  await until("a panel pops out to its own window", async () => app.windows().length === n + 1, 10);
+
+  await studio.keyboard.press("Control+s");
+  await studio.waitForTimeout(800);
+  for (const k of ["sounds", "scout"]) {
+    await launcher.click(`.app[data-app="${k}"]`);
+    await until(`${k} opens`, async () => app.windows().some((w) => w.url().includes(`:${PORT + (k === "sounds" ? 2 : 3)}/`)), 20);
+  }
+  const snd = await fetch(`http://127.0.0.1:${PORT + 2}/api/file?key=nope`);
+  ok("Sounds answers for a missing file", snd.status === 404);
+  await app.evaluate(({ dialog }) => { globalThis.asked = 0; dialog.showMessageBoxSync = () => (globalThis.asked++, 1); });
+  await studio.evaluate(() => window.studioTest.edit((S) => (S.layers[0].name = "changed")));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes("studio.html")).close());
+  await studio.waitForTimeout(500);
+  ok("closing with unsaved work asks first, and Stay keeps it open", (await app.evaluate(() => globalThis.asked)) === 1 && !studio.isClosed());
+  await app.evaluate(({ dialog }) => { dialog.showMessageBoxSync = () => 0; });
+  if (process.argv[3]) await studio.screenshot({ path: process.argv[3] });
+  // the export goes last, driven from the app's own side: Playwright loses the page while frames stream out of it
+  const inStudio = (js) => app.evaluate(({ BrowserWindow }, js) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes("studio.html")).webContents.executeJavaScript(js), js);
+  await inStudio(`document.getElementById("b-export").click()`);
+  await until("export window fills in", () => inStudio(`document.querySelectorAll("#ex-formats input").length > 2`), 15);
+  await inStudio(`document.querySelectorAll("#ex-formats input").forEach((i) => (i.checked = ["mov", "webm", "green"].includes(i.value)));
+    document.getElementById("ex-dest").value = ${JSON.stringify(out)}; document.getElementById("ex-name").value = "smoke";
+    document.getElementById("ex-go").disabled = false; document.getElementById("ex-go").click()`);
+  let last = "";
+  await until("exports finish", async () => /✓/.test((last = await inStudio(`document.getElementById("toast").textContent`))), 180);
+  const files = fs.readdirSync(out).map((f) => `${f} ${(fs.statSync(path.join(out, f)).size / 1024).toFixed(0)} KB`);
+  ok("ProRes, green screen and WebM files", files.length === 3 && !files.some((f) => / 0 KB$/.test(f)), files.join(", "));
+  ok("no page errors", !errs.length, errs.join(" | "));
+} catch (e) {
+  ok("smoke test ran to the end", false, e.stack);
+} finally {
+  await Promise.race([app.close(), new Promise((r) => setTimeout(r, 15000))]);
+}
+await until("closing it stops the server", async () => !(await fetch(home + "/api/state").then(() => true, () => false)), 15);
+process.exit();

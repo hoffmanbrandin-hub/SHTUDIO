@@ -1,0 +1,16 @@
+Fonts bundled with the Studio. All are free to use, embed and redistribute (from Google Fonts via Fontsource).
+Full licence texts: OFL.txt (SIL Open Font License 1.1) and Apache-2.0.txt (Apache License 2.0), in this folder.
+
+- Anton (Anton-400.ttf): SIL Open Font License 1.1. Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)
+- Bangers (Bangers-400.ttf): SIL Open Font License 1.1. Copyright 2010 The Bangers Project Authors (https://github.com/googlefonts/bangers)
+- Bebas Neue (BebasNeue-400.ttf): SIL Open Font License 1.1. Copyright 2019 The Bebas Neue Project Authors (https://github.com/dharmatype/Bebas-Neue)
+- Caveat (Caveat-700.ttf): SIL Open Font License 1.1. Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat)
+- Gochi Hand (GochiHand-400.ttf): SIL Open Font License 1.1. Copyright (c) 2011, Huerta Tipografica (www.huertatipografica.com.ar),  with Reserved Font Names "Gochi" and "Gochi Hand"
+- Kalam (Kalam-700.ttf): SIL Open Font License 1.1. Copyright (c) 2014 Indian Type Foundry (info@indiantypefoundry.com)
+- Luckiest Guy (LuckiestGuy-Regular.ttf): Apache License 2.0. Copyright (c) 2010 by Brian J. Bonislawsky DBA Astigmatic (AOETI). All rights reserved. Available under the Apache 2.0 licence.
+http://www.apache.org/licenses/LICENSE-2.0.html
+- Montserrat ExtraBold (Montserrat-ExtraBold.ttf): SIL Open Font License 1.1. Copyright 2011 The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat)
+- Oswald (Oswald-700.ttf): SIL Open Font License 1.1. Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)
+- Patrick Hand (PatrickHand-400.ttf): SIL Open Font License 1.1. Copyright (c) 2012 Patrick Wagesreiter (mail@patrickwagesreiter.at)
+- Permanent Marker (PermanentMarker-400.ttf): Apache License 2.0. Copyright (c) 2010 by Font Diner, Inc. All rights reserved.
+- Rock Salt (RockSalt-400.ttf): Apache License 2.0. Copyright (c) 2010 by Font Diner, Inc DBA Sideshow. All rights reserved.

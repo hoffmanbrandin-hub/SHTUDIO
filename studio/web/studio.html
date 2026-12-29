@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shtudio</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2334c172'/%3E%3Ctext x='16' y='24' font-family='Segoe UI,Arial,sans-serif' font-size='22' font-weight='900' text-anchor='middle' fill='%230a0b0a'%3ES%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/static/studio.css" />
+  </head>
+  <body data-tool="select">
+    <header id="menubar">
+      <a href="/" class="brand" title="Back to the Shtudio launcher (your projects)"><span class="logo">S</span><span>Shtudio</span></a>
+      <nav id="menus" role="menubar"></nav>
+      <span id="where"></span>
+      <div class="acts">
+        <span id="winbtns" title="Windows (Window menu)"></span>
+        <button id="b-undo" class="ib" title="Undo (Ctrl+Z)"><i data-icon="undo"></i></button>
+        <button id="b-redo" class="ib" title="Redo (Ctrl+Shift+Z)"><i data-icon="redo"></i></button>
+        <button id="b-versions" class="ib" title="Versions: go back to an earlier save or autosave"><i data-icon="history"></i></button>
+        <button id="b-save" class="savest" title="Save (Ctrl+S)">Saved</button>
+        <span class="sep"></span>
+        <button id="b-font" hidden title="Turn the letters written in the boxes into a font (.ttf) + a caption look"><i data-icon="font"></i>Build font</button>
+        <button id="b-export" title="Save the animation as standalone files (transparent .mov, green-screen, .webm, PNG frames) in a folder you choose"><i data-icon="export"></i>Export</button>
+        <button id="b-capcut" title="New CapCut project: the shot, your image layers as native clips with keyframes, and the drawn layers as a transparent overlay"><i data-icon="send"></i>CapCut</button>
+        <button id="b-render" class="go" title="Render the overlay files and a side-by-side compare"><i data-icon="render"></i>Render</button>
+      </div>
+    </header>
+
+    <div id="optbar">
+      <span id="opt-tool"><i data-icon="select"></i><b>Select</b></span>
+      <span class="sep"></span>
+      <span id="opt-hint" class="hint">Click a layer to select it. Drag to move · corners scale · sides stretch · Ctrl+side skew · knob rotates</span>
+      <div id="penbar" hidden>
+      <label>Colour <input id="p-color" type="color" value="#ffffff" /><span id="p-swatch" draggable="true" title="ColorDrop: drag this colour onto a shape to fill it, or onto a line / text to recolour it"></span></label>
+      <label title="StreamLine: smooths shaky strokes while you draw (higher = smoother, the line trails the pen a little)">StreamLine <input id="p-stream" type="range" min="0" max="100" step="5" value="0" /><span id="p-sv">0%</span></label>
+      <label
+        >Width <input id="p-width" type="range" min="0.1" max="3" step="0.05" value="0.45" /><span id="p-wv"></span
+      ></label>
+      <label
+        >Line
+        <select id="p-dash">
+          <option value="solid">solid</option>
+          <option value="dashed">dashed</option>
+          <option value="dotted">dotted</option>
+        </select></label
+      >
+      <label>Draws over <input id="p-dur" type="number" min="0" max="10" step="0.05" value="0.6" /> s</label>
+      <label
+        >Ease
+        <select id="p-ease" class="eases"></select><button class="ib curvebtn" data-curve="p-ease" title="Edit the draw-on ease as a curve"><i data-icon="curve"></i></button
+      ></label>
+      <label title="Pin new drawings to the measured camera move or to a ⌖ track, so they move with the footage"
+        >Stick to
+        <select id="p-follow"></select
+      ></label>
+      <label><input id="p-glow" type="checkbox" /> glow</label>
+      <label title="Animation Assist: draw frame by frame (a flipbook layer) with onion skin. , and . step frames"><input id="p-assist" type="checkbox" autocomplete="off" /> Animation Assist</label>
+      <span id="assistbar" hidden
+        ><label title="How many video frames each drawing stays on screen (2 = 'on twos', the classic hand-drawn look)">Hold <input id="p-hold" type="number" min="1" max="12" step="1" value="2" /> fr</label
+        ><button id="p-prevf" class="ib" title="Previous frame ( , )">◀</button><span id="p-fr" class="hint"></span><button id="p-nextf" class="ib" title="Next frame ( . )">▶</button
+        ><button id="p-dupf" title="Copy the previous drawing onto this frame, to change it a little">Duplicate frame</button
+        ><label title="Play the frames on a loop until the layer ends"><input id="p-loop" type="checkbox" autocomplete="off" /> loop</label></span
+      >
+      <span class="hint" id="p-pressure"></span>
+    </div>
+          <div id="shapebar" class="subbar" hidden>
+        <label>Shape <select id="s-kind"><option value="rect">rectangle</option><option value="ellipse">ellipse</option><option value="polygon">polygon</option><option value="star">star</option><option value="line">line</option><option value="arrow">arrow</option></select></label>
+        <label id="s-sides-l" hidden>Sides <input id="s-sides" type="number" min="3" max="24" step="1" value="5" /></label>
+        <label id="s-inner-l" hidden title="How deep the star's points go">Inner <input id="s-inner" type="number" min="0.1" max="0.95" step="0.05" value="0.5" /></label>
+        <label title="Fill closed shapes"><input id="s-fill" type="checkbox" /> fill <input id="s-fillc" type="color" value="#378ef0" /></label>
+        <label title="Fill only, no outline"><input id="s-noline" type="checkbox" /> no outline</label>
+        <span class="hint">Shift: square / circle / 45° · Alt: from the centre</span>
+      </div>
+      <div id="linebar" class="subbar" hidden>
+        <label>Arrow <select id="l-arrow"><option value="none">none</option><option value="end">at the end</option><option value="start">at the start</option><option value="both">both ends</option></select></label>
+        <span class="hint">Click to start, click to end · start or end on a lit-up end point to join lines · join both ends to close a shape · Shift: 45° · Esc: cancel</span>
+      </div>
+      <div id="liquifybar" class="subbar" hidden>
+        <label>Mode <select id="q-mode"><option value="push">push</option><option value="twirl-r">twirl right</option><option value="twirl-l">twirl left</option><option value="pinch">pinch</option><option value="expand">expand</option><option value="smooth">smooth</option></select></label>
+        <label>Size <input id="q-size" type="range" min="2" max="40" step="1" value="10" /></label>
+        <label>Strength <input id="q-str" type="range" min="5" max="100" step="5" value="50" /></label>
+        <span class="hint">Brush over lines and shapes (the selected ones, or any under the brush) · hold still to keep twirling / pinching · [ ] size</span>
+      </div>
+      <div id="trackbar" class="subbar" hidden>
+        <select id="tp-tracker" title="Make a new tracker, or pick one to check / fix / pin more layers to"></select>
+        <select id="tp-mode" title="Surface: 4 corners on something flat (walls, windows, signs, screens), followed in full perspective: best for pinning things to walls. 2 points: position, turn and size. 1 point: position only.">
+          <option value="surface">Surface · 4 corners (walls)</option><option value="two">2 points</option><option value="one">1 point</option></select>
+        <label id="tp-size-l" title="How big an area each point looks at">Feature <input id="tp-size" type="range" min="1" max="8" step="0.5" value="3" /></label>
+        <span class="hint" id="tp-hint"></span>
+        <button id="tp-go" class="go" type="button" disabled>⌖ Track</button>
+        <button id="tp-draw" type="button" title="Draw, add shapes or text straight onto this surface: they stick to it in perspective" hidden>✎ Draw on it</button>
+        <button id="tp-attach" type="button" title="Pin the selected layers to this tracker, as they look right now" hidden>Pin selected here</button>
+        <button id="tp-del" type="button" hidden>Delete tracker</button>
+        <button id="tp-cancel" type="button">Done</button>
+      </div>
+      <div id="directbar" class="subbar" hidden>
+        <label title="0: move one point. Bigger: nearby points follow smoothly (warp). [ ] change it.">Warp radius <input id="d-warp" type="range" min="0" max="40" step="1" value="0" /><span id="d-wv">0%</span></label>
+        <span class="hint">Click a line or shape, drag its points · Shift: straight · Alt+click the line: add a point · Delete: remove the point</span>
+      </div>
+</div>
+
+    <main id="work">
+      <nav id="toolbar" role="toolbar" aria-label="Tools">
+        <button id="t-select" class="tool on" data-tip="Select" data-key="V"><i data-icon="select"></i></button>
+        <button id="t-direct" class="tool" data-tip="Edit points / warp" data-key="A"><i data-icon="direct"></i></button>
+        <button id="t-liquify" class="tool" data-tip="Liquify" data-key="Shift+W"><i data-icon="liquify"></i></button>
+        <span class="tsep"></span>
+        <button id="t-pen" class="tool" data-tip="Pen" data-key="P"><i data-icon="pen"></i></button>
+        <button id="t-shape" class="tool" data-tip="Shape" data-key="U"><i data-icon="shape"></i></button>
+        <button id="t-line" class="tool" data-tip="Line (click, click…)" data-key="L"><i data-icon="line"></i></button>
+        <button id="t-text" class="tool" data-tip="Text" data-key="T"><i data-icon="text"></i></button>
+        <span class="tsep"></span>
+        <button id="t-track" class="tool" data-tip="Track tool: pin layers to a wall / surface or points in the footage" data-key="M"><i data-icon="track"></i></button>
+        <button id="b-image" class="tool" data-tip="Place picture, GIF or video… (or drop files on the canvas). Right-click a picture: remove its background or turn it into shapes" data-key=""><i data-icon="image"></i></button>
+        <input id="f-image" type="file" accept="image/*,video/*,.gif,.mp4,.mov,.webm,.mkv" multiple hidden />
+      </nav>
+      <!-- the dock columns: windows docked left / right stack here (22-windows.js); #side is the right one -->
+      <aside id="dock-l" class="dockcol" data-dock="left"></aside>
+      <div id="split-l" class="split h" title="Drag to resize · double-click to reset"></div>
+      <section id="stage">
+        <div id="viewport"><canvas id="cv"></canvas></div>
+        <div id="transport">
+          <div class="grp">
+            <button id="b-start" class="ib" title="Go to start (Home)"><i data-icon="start"></i></button>
+            <button id="b-back" class="ib" title="Previous frame (←)"><i data-icon="back"></i></button>
+            <button id="b-play" class="ib play" title="Play / pause (Space)"><i data-icon="play"></i></button>
+            <button id="b-fwd" class="ib" title="Next frame (→)"><i data-icon="fwd"></i></button>
+          </div>
+          <button id="b-rec" class="ib rec" title="Record motion (R): drag a layer and playback runs while you move it; your motion becomes keyframes"><i data-icon="record"></i></button>
+          <span id="tc">0:00:00:00</span><span id="tcf" class="hint"></span>
+          <span class="sep"></span>
+          <label class="tog" title="Show the footage behind your drawings"><input id="o-bg" type="checkbox" checked /><i data-icon="footage"></i></label>
+          <label class="dim" title="Dim the footage so your drawings stand out"><span>Dim</span><input id="o-dim" type="range" min="0" max="0.9" step="0.05" value="0.25" /></label>
+          <label class="tog" title="Loop playback"><input id="o-loop" type="checkbox" checked /><i data-icon="loop"></i></label>
+          <label class="tog" title="While paused, show anything not finished yet at the playhead at 40%"><input id="o-ghost" type="checkbox" checked /><i data-icon="ghost"></i></label>
+          <label class="tog" title="Onion skin: ghosts of the selected layer at the keyframes before and after the playhead"><input id="o-onion" type="checkbox" /><i data-icon="onion"></i></label>
+          <label class="tog" title="Show camera moves (Camera menu) while editing too. They always show while playing and in renders; off by default so the selection boxes line up with what you click"><input id="o-camfx" type="checkbox" /><i data-icon="camera"></i></label>
+          <span class="grow"></span>
+          <button id="b-fit" class="ib" title="Fit the frame in view (0). Wheel zooms, hold Space and drag to pan."><i data-icon="fit"></i></button>
+          <span id="zoom">100%</span>
+        </div>
+      </section>
+      <div id="split-h" class="split h" title="Drag to resize · double-click to reset"></div>
+      <aside id="side" class="dockcol" data-dock="right">
+        <div id="props"><p class="empty">Select a layer, or pick the pen and draw.</p></div>
+      </aside>
+    </main>
+
+    <div id="split-v" class="split v" title="Drag to resize · double-click to reset"></div>
+    <section id="timeline">
+      <div class="ptabs"><span class="on">Timeline</span><span class="grow"></span>
+        <span class="zoom"><button id="tz-out" class="ib" title="Zoom the timeline out (Ctrl+wheel)"><i data-icon="minus"></i></button><button id="tz-in" class="ib" title="Zoom the timeline in (Ctrl+wheel)"><i data-icon="plus"></i></button><button id="tz-fit" title="Fit the whole animation (\)">Fit</button></span>
+      </div>
+      <div id="tl-head">
+        <div class="names"><span class="cols"><i data-icon="eye"></i><i data-icon="lock"></i></span>Layer name</div>
+        <div id="ruler"></div>
+      </div>
+      <div id="tl-audio" class="trow">
+        <div class="nm">
+          <button id="a-foot" class="snd ib" title="Footage sound on/off while playing" hidden><i data-icon="sound"></i></button>
+          <span class="alab"><i data-icon="music"></i>Audio</span>
+          <button id="a-music" class="snd" title="Add a song or sound to time your animation to (or drop a file on the timeline). Exports stay silent."><i data-icon="plus"></i></button>
+          <button id="a-unmusic" class="snd ib" title="Remove the song" hidden><i data-icon="close"></i></button>
+          <input id="f-music" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.opus" hidden />
+        </div>
+        <div class="lane">
+          <canvas id="wave" title="Sound. Drag the green song waveform to line the music up."></canvas>
+          <span id="a-hint" class="hint">Drop a song or sound here, or press + to add one</span>
+        </div>
+      </div>
+      <div id="tl-rows"></div>
+      <div id="tl-scroll" title="Drag to scroll · drag an end to zoom · double-click to fit"><span class="lead"></span><div id="tl-track"><div id="tl-thumb"><span class="e l"></span><span class="e r"></span></div></div></div>
+    </section>
+    <footer id="statusbar"><span id="status"></span><span class="grow"></span><span id="sb-sel" class="hint"></span><span id="sb-size" class="hint"></span></footer>
+
+    <dialog id="bgdlg">
+      <h3>Remove background</h3>
+      <label class="exrow">What to remove
+        <select id="bg-mode"><option value="auto">the background (colour around the edges)</option><option value="green">green screen</option><option value="colour">one colour, everywhere</option></select></label>
+      <label class="exrow" id="bg-colour-l" hidden>Colour <input id="bg-colour" type="color" value="#ffffff" /></label>
+      <label class="exrow">Tolerance <input id="bg-tol" type="range" min="5" max="90" step="1" value="30" /></label>
+      <label class="exrow">Soft edge <input id="bg-soft" type="range" min="0" max="6" step="0.5" value="1.5" /></label>
+      <p class="hint">Makes a new copy (Ctrl+Z goes back). Too much gone? Lower the tolerance.</p>
+      <div class="exbtns"><button id="bg-cancel" type="button">Cancel</button><button id="bg-go" type="button" class="go">Remove</button></div>
+    </dialog>
+    <dialog id="vecdlg">
+      <h3>Turn picture into shapes</h3>
+      <label class="exrow">Colours <input id="vec-n" type="range" min="2" max="12" step="1" value="6" /><span id="vec-nv">6</span></label>
+      <label class="exrow">Detail <input id="vec-d" type="range" min="0" max="1" step="0.05" value="0.5" /></label>
+      <p class="hint">Each flat colour becomes a filled vector shape (grouped), so every draw-on, style, effect and Liquify works on it. The picture is hidden, not deleted.</p>
+      <div class="exbtns"><button id="vec-cancel" type="button">Cancel</button><button id="vec-go" type="button" class="go">Make shapes</button></div>
+    </dialog>
+    <dialog id="assetdlg">
+      <h3>Assets</h3>
+      <div class="atabs"><button type="button" class="atab on" data-tab="anim">Animations</button><button type="button" class="atab" data-tab="icons">Deadlock icons</button></div>
+      <div id="asset-anim">
+        <p class="hint">Reusable animations, in every scene: yours and the callout pack. Insert puts one at the playhead.</p>
+        <div id="asset-list"></div>
+      </div>
+      <div id="asset-icons" hidden>
+        <div class="irow"><span id="icon-sets"></span><input id="icon-q" type="search" placeholder="Search…" spellcheck="false" /></div>
+        <div id="icon-grid"></div>
+        <p class="hint" id="icon-note"></p>
+      </div>
+      <div class="exbtns"><button id="asset-save" type="button">Save selected layers as asset…</button><button id="asset-close" type="button" class="go">Close</button></div>
+    </dialog>
+    <!-- windows' contents (22-windows.js moves each into its window) -->
+    <div id="export" class="winpart">
+      <p class="hint">Standalone files for any editor. Your folder and formats are remembered.</p>
+      <label class="exrow">Name <input id="ex-name" type="text" /></label>
+      <label class="exrow"
+        >Folder <input id="ex-dest" type="text" spellcheck="false" />
+        <button id="ex-openf" class="ib" type="button" title="Open the export folder"><i data-icon="folder"></i></button></label
+      >
+      <div id="ex-formats"></div>
+      <div class="exbtns">
+        <button id="ex-cancel" type="button">Cancel</button>
+        <button id="ex-go" type="button" class="go">Export</button>
+      </div>
+    </div>
+    <div id="fxwin" class="winpart">
+      <div id="fxw-body"></div>
+    </div>
+    <dialog id="keys">
+      <h3>Keyboard shortcuts</h3>
+      <div class="keys-scroll"><div id="keys-list"></div></div>
+      <div class="exbtns"><button id="keys-close" type="button">Close</button></div>
+    </dialog>
+    <div id="shotdlg" class="winpart">
+      <p class="hint">One video, several shots: each has its own part of the footage and its own drawings and trackers. CapCut puts them together.</p>
+      <div id="sh-list"></div>
+      <h4>This shot</h4>
+      <label class="exrow">Name <input id="sh-name" type="text" maxlength="60" /></label>
+      <div class="exrow shrow">
+        <label>In <input id="sh-in" type="text" spellcheck="false" /></label><button id="sh-in-ph" type="button" title="Start the shot at the frame you're on">At playhead</button>
+        <label>Out <input id="sh-out" type="text" spellcheck="false" /></label><button id="sh-out-ph" type="button" title="End the shot at the frame you're on">At playhead</button>
+      </div>
+      <p class="hint" id="sh-len"></p>
+      <h4>Sound <span class="hint">(goes into the Final video export)</span></h4>
+      <div class="exrow shrow">
+        <label>Volume <input id="sh-vol" type="range" min="0" max="200" step="5" /></label><span id="sh-volv"></span>
+        <label>Fade in <input id="sh-fin" type="number" min="0" max="10" step="0.1" /> s</label>
+        <label>Fade out <input id="sh-fout" type="number" min="0" max="10" step="0.1" /> s</label>
+      </div>
+      <div class="exbtns">
+        <button id="sh-close" type="button">Close</button>
+        <button id="sh-apply" type="button" class="go">Apply trim</button>
+      </div>
+    </div>
+    <dialog id="hero-dlg">
+      <h3>Heroes from the Dolly take</h3>
+      <p class="hint">Uses the take's Players layer (export it in Dolly with Players ticked). The layer follows the footage frame by frame.</p>
+      <label class="exrow">Make <select id="hr-mode">
+        <option value="outline">an outline around the heroes</option>
+        <option value="glow">a glow around the heroes</option>
+        <option value="front">the heroes in front of my drawings</option>
+      </select></label>
+      <label class="exrow" id="hr-color-row">Colour <input id="hr-color" type="color" value="#ffffff" /></label>
+      <label class="exrow" id="hr-width-row">Line width <input id="hr-width" type="number" min="1" max="60" value="6" /> px</label>
+      <label class="exrow" id="hr-glow-row">Glow <input id="hr-glow" type="number" min="0" max="200" value="0" /> px</label>
+      <div class="exbtns">
+        <button id="hr-cancel" type="button">Cancel</button>
+        <button id="hr-go" type="button" class="go">Make it</button>
+      </div>
+    </dialog>
+    <dialog id="whatsnew">
+      <h3>What's new</h3>
+      <div class="wn">
+        <p><b>VidGrab is now Shtudio</b>: new name, dark green / grey / black colours, and a launcher (like CapCut's project picker): your projects with a picture of each, <b>New from video</b>, <b>New blank</b>, search, and buttons that open <b>Shtudio Sounds</b> and <b>Shtudio Scout</b> in their own windows. <b>start-shtudio.bat</b> (in the main folder) starts all three at once. Your projects, settings and folders are unchanged.</p>
+        <p><b>Windows</b>: Settings (<kbd>F2</kbd>), FX &amp; Assets (<kbd>F3</kbd>: callouts, text animations, exits &amp; loops, effects, icons, styles; search, favourites, double-click or drag to apply), Graph (<kbd>F4</kbd>: keyframes and ease curves), Tracking (<kbd>F7</kbd>), Shots (<kbd>F8</kbd>), Export (<kbd>Ctrl+M</kbd>). Dock them left or right, float them, or pop them out onto a second screen. Window menu ▸ Reset window layout puts them back.</p>
+        <p><b>Tidier menus</b>: keyframes, Record motion, freeze frames and markers are in the new <b>Animation</b> menu; Layer effects, Spotlight, Heroes from Dolly and Assets are in the new <b>Effects</b> menu. Help ▸ Keyboard shortcuts lists them all.</p>
+        <p><b>New workspace</b>: your shots run across the top with where each one is at (raw, tracked, animating, in CapCut, changed since), plus <b>Send this shot to CapCut</b> and <b>Next shot</b>. The tool's settings sit at the top of the right panel, a small bar over the selection does Stick to / Exit / Loop / Split / Duplicate / Delete, orange ticks on a layer's row show where its tracker slipped (click one to fix it), and <b>Tab</b> hides the panels.</p>
+        <p><b>Cut, copy, paste, split, trim</b>: <kbd>Ctrl+X / C / V</kbd> copy layers, even into another shot (keyframes are <kbd>Ctrl+Alt+C / V</kbd>). <kbd>Ctrl+Shift+D</kbd> splits the selected layers at the playhead; <kbd>Q</kbd> / <kbd>W</kbd> trim their start / end to it (Liquify moved to <kbd>Shift+W</kbd>).</p>
+        
+        <details>
+          <summary>Earlier updates</summary>
+          <p><b>Spotlight, callouts, Deadlock icons</b>: Effects ▸ Spotlight darkens everything around a soft ellipse (pin it to a hero with <kbd>M</kbd>). Effects ▸ Assets has ready-made callouts and a <b>Deadlock icons</b> tab. Any text can <b>count up</b> (Text properties ▸ Count up).</p>
+          <p><b>Simple tools</b>: Liquify, Animation Assist and the Camera menu are hidden; View ▸ Full tool set brings them back.</p>
+          <p><b>Shots</b>: click the name at the top (<i>Video · Shot 1 ▾</i>). Switch shots, add one, rename, trim In / Out, set the shot's volume and fades.</p>
+          <p><b>Freeze frame</b>: press <kbd>F</kbd>. The footage holds for 2 s (trackers too), then carries on. Drag the blue ❄ bar's right edge for the length.</p>
+          <p><b>Draw on a surface</b>: Track tool (<kbd>M</kbd>), open a tracked surface, <b>✎ Draw on it</b>: pen, shapes, text and pictures stick to it in perspective.</p>
+          <p><b>Dolly takes</b>: File ▸ Link a Dolly take places surfaces with the game's own camera: exact, no tracking. Effects ▸ Heroes from Dolly makes an outline, a glow, or puts the heroes in front of your drawings.</p>
+          <p><b>Exit &amp; loop, no keyframes</b>: Properties ▸ Exit &amp; loop (or the bar over the selection). Text has <b>letter by letter</b> draw-ons.</p>
+          <p><b>Markers, beats, work area</b>: <kbd>N</kbd> adds a marker, Animation ▸ Mark the beats of the song puts the beats on the ruler, <kbd>I</kbd> / <kbd>O</kbd> set a work area that playback loops over.</p>
+          <p><b>Faster</b>: tracking about 30% quicker; the Final video export about 5× quicker.</p>
+        </details>
+      </div>
+      <div class="exbtns"><button type="button" class="go" autofocus onclick="this.closest('dialog').close()">Got it</button></div>
+    </dialog>
+    <dialog id="versions">
+      <h3>Versions</h3>
+      <p class="hint">
+        Every Save, and every minute of unsaved changes, is kept (the newest 50). Restoring can be undone.
+      </p>
+      <div id="vs-list"></div>
+      <div class="exbtns"><button id="vs-close" type="button">Close</button></div>
+    </dialog>
+    <div id="toast" hidden></div>
+    <script type="module" src="/static/studio.js"></script>
+  </body>
+</html>

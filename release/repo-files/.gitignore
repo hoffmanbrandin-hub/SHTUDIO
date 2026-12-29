@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.part
+*.tmp
+# local data the apps write into a library folder (never commit someone's library)
+Sounds/
+Scout/
+.vidgrab-kit/
+.studio-window/
+.sounds-window/
+.scout-window/

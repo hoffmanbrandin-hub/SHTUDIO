@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Shtudio Sounds</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2334c172'/%3E%3Ctext x='16' y='24' font-family='Segoe UI,Arial,sans-serif' font-size='22' font-weight='900' text-anchor='middle' fill='%230a0b0a'%3ES%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/static/sounds.css" />
+  </head>
+  <body>
+    <aside id="side">
+      <div class="brand"><span class="logo">S</span><h1>Shtudio Sounds</h1></div>
+      <nav class="apps" title="The other Shtudio apps (start-shtudio.bat starts all three)">
+        <a href="http://127.0.0.1:8766/">Shtudio</a><a class="on">Sounds</a><a href="http://127.0.0.1:8769/">Scout</a>
+      </nav>
+      <nav id="views">
+        <button type="button" data-view="all" class="on">All sounds <span id="n-all"></span></button>
+        <button type="button" data-view="fav">★ Favourites <span id="n-fav"></span></button>
+        <button type="button" data-view="free">Freesound</button>
+      </nav>
+      <h2>Packs</h2>
+      <div id="packs" class="flist"></div>
+      <h2>Tags</h2>
+      <div id="tags" class="flist"></div>
+      <h2>Folders</h2>
+      <div id="folders"></div>
+      <button type="button" id="add-folder" class="link">+ Add a folder…</button>
+      <p class="hint" id="scan-note"></p>
+      <p class="hint keys"><b>Keys</b> ↑ ↓ pick · Space play / stop · F favourite · T tag · Ctrl+E show in folder · / search. Drag a row to a folder or the desktop to copy the file.</p>
+    </aside>
+
+    <main>
+      <div id="bar">
+        <input id="q" type="search" placeholder="Search sounds…  ( / )" spellcheck="false" autofocus />
+        <select id="len" title="Length">
+          <option value="">Any length</option><option value="1">Under 1 s</option><option value="3">Under 3 s</option><option value="10">Under 10 s</option>
+        </select>
+        <select id="sort" title="Order"><option value="name">A–Z</option><option value="length">Shortest</option><option value="new">Newest</option></select>
+        <span id="count" class="hint"></span>
+      </div>
+      <div id="filter" class="hint" hidden></div>
+
+      <section id="list" tabindex="-1"></section>
+
+      <section id="free" hidden>
+        <div id="fs-key" hidden>
+          <p>Freesound has hundreds of thousands of free sound effects. Searching it needs a free API key:</p>
+          <ol>
+            <li>Make a free account at <a href="https://freesound.org/" target="_blank" rel="noopener">freesound.org</a>.</li>
+            <li>Open <a href="https://freesound.org/apiv2/apply" target="_blank" rel="noopener">freesound.org/apiv2/apply</a>, fill in a name (e.g. "Shtudio Sounds"), and copy the <b>Client secret/Api key</b>.</li>
+            <li>Paste it here: <input id="fs-keyin" type="password" placeholder="API key" /> <button type="button" id="fs-keysave" class="go">Save</button></li>
+          </ol>
+          <p class="hint">The key stays on this PC (in the Sounds folder). To change it later: <b>Change key</b> at the top of the Freesound page.</p>
+        </div>
+        <div id="fs-main" hidden>
+          <div class="frow">
+            <input id="fs-q" type="search" placeholder="Search Freesound…  e.g. whoosh, impact, ding" spellcheck="false" />
+            <button type="button" id="fs-go" class="go">Search</button>
+            <span id="fs-len" class="hint"></span>
+            <button type="button" id="fs-credits" title="Credit lines for the Freesound sounds you saved (CC BY needs one)">Credits</button>
+            <button type="button" id="fs-keyedit" class="link" title="Paste a different Freesound API key">Change key</button>
+          </div>
+          <p class="hint">Saving keeps the sound's good-quality preview in Sounds ▸ Freesound, with its licence. <b>CC0</b>: use freely. <b>CC BY</b>: credit the author (Credits button). <b>CC BY-NC</b>: not on a monetised channel.</p>
+          <div id="fs-list"></div>
+          <button type="button" id="fs-more" hidden>More</button>
+        </div>
+      </section>
+
+      <footer id="player" hidden>
+        <div class="prow">
+          <button type="button" id="p-play" class="ib" title="Play / stop (Space)">▶</button>
+          <div class="pname"><b id="p-name"></b><span id="p-meta" class="hint"></span></div>
+          <button type="button" id="p-fav" class="ib" title="Favourite (F)">☆</button>
+          <button type="button" id="p-reveal" title="Show the file in Explorer, to drag it into CapCut (Ctrl+E)">Show in folder</button>
+          <button type="button" id="p-credit" title="Copy the credit line for the video description" hidden>Copy credit</button>
+        </div>
+        <canvas id="wave" title="Click to play from there"></canvas>
+        <div class="prow">
+          <span class="hint">Tags</span>
+          <span id="p-tags"></span>
+          <input id="p-tagin" placeholder="add a tag (T)…" list="taglist" spellcheck="false" />
+          <datalist id="taglist"></datalist>
+          <span class="grow"></span>
+          <label class="hint vol">Volume <input id="vol" type="range" min="0" max="1" step="0.05" value="0.8" /></label>
+        </div>
+      </footer>
+    </main>
+
+    <div id="drop" hidden><div>Drop sounds or a .zip pack to add them</div></div>
+    <dialog id="dlg">
+      <h3 id="dlg-title"></h3>
+      <div id="dlg-body"></div>
+      <div class="btns"><button type="button" id="dlg-cancel">Close</button><button type="button" id="dlg-ok" class="go" hidden>OK</button></div>
+    </dialog>
+    <div id="toast" hidden></div>
+    <script type="module" src="/static/sounds.js"></script>
+  </body>
+</html>

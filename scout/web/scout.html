@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Shtudio Scout</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2334c172'/%3E%3Ctext x='16' y='24' font-family='Segoe UI,Arial,sans-serif' font-size='22' font-weight='900' text-anchor='middle' fill='%230a0b0a'%3ES%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/static/scout.css" />
+  </head>
+  <body>
+    <header>
+      <span class="brand"><span class="logo">S</span><h1>Shtudio Scout</h1></span>
+      <input id="query" type="search" placeholder="Search words, e.g. deadlock" spellcheck="false" />
+      <select id="days" title="How far back">
+        <option value="7">last 7 days</option><option value="30">last 30 days</option><option value="90">last 90 days</option><option value="365">last year</option>
+      </select>
+      <select id="pages" title="More pages = more videos (each page is 50 videos and 100 quota units)">
+        <option value="1">50 videos</option><option value="2">100 videos</option><option value="3">150 videos</option><option value="4">200 videos</option><option value="6">300 videos</option>
+      </select>
+      <label class="chk" title="Compare each video with the median of its channel's last 20 uploads (a few more units; much better outlier scores)"><input id="baselines" type="checkbox" /> Channel normals</label>
+      <button type="button" id="scan" class="go">Scan</button>
+      <span id="job" class="hint"></span>
+      <span class="grow"></span>
+      <select id="history" title="Your earlier scans (newest first): search words, videos found, when"></select>
+      <span id="quota" class="hint" title="YouTube API units used today (free: 10,000 a day, resets at midnight Pacific)"></span>
+      <button type="button" id="keybtn" title="Paste or change your YouTube API key">YouTube key</button>
+    </header>
+    <nav id="tabs">
+      <button type="button" data-tab="videos" class="on">Videos</button>
+      <button type="button" data-tab="patterns">Patterns</button>
+      <button type="button" data-tab="ideas">Ideas <span id="n-ideas"></span></button>
+      <span class="grow"></span>
+      <nav class="apps" title="The other Shtudio apps (start-shtudio.bat starts all three)">
+        <a href="http://127.0.0.1:8766/">Shtudio</a><a href="http://127.0.0.1:8768/">Sounds</a><a class="on">Scout</a>
+      </nav>
+    </nav>
+
+    <section id="setup" hidden>
+      <h2>Connect YouTube (free, about 5 minutes, once)</h2>
+      <ol>
+        <li>Open <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a> and sign in with any Google account. Make a project (top bar ▸ New project, name it "Shtudio Scout").</li>
+        <li>Search the top bar for <b>YouTube Data API v3</b> and press <b>Enable</b>.</li>
+        <li>Left menu: <b>APIs &amp; Services ▸ Credentials ▸ Create credentials ▸ API key</b>. Copy the key.</li>
+        <li>Paste it here: <input id="keyin" type="password" placeholder="API key" spellcheck="false" /> <button type="button" id="keysave" class="go">Save</button></li>
+      </ol>
+      <p class="hint">Free: 10,000 units a day, and one scan uses about 300–700 of them. The key stays on this PC (Scout folder); change it later with <b>YouTube key</b> at the top right. Nothing costs money: without billing set up, Google simply stops for the day.</p>
+    </section>
+
+    <section id="videos" class="tab">
+      <div class="filters">
+        <span class="seg" id="kind"><button type="button" data-kind="" class="on">All</button><button type="button" data-kind="long">Long (4 min+)</button><button type="button" data-kind="short">Short</button></span>
+        <select id="size" title="Channel size">
+          <option value="">Any channel size</option><option value="10000">Channels under 10K subs</option><option value="100000">Under 100K subs</option><option value="1000000">Under 1M subs</option>
+        </select>
+        <select id="sort">
+          <option value="x_normal">Biggest × channel normal</option><option value="x_subs">Biggest × subs</option><option value="per_day">Most views / day</option><option value="views">Most views</option><option value="age_days">Newest</option>
+        </select>
+        <input id="find" type="search" placeholder="Filter titles…" spellcheck="false" />
+        <span id="vcount" class="hint"></span>
+        <span class="grow"></span>
+        <button type="button" id="csv" title="Open in Excel / Google Sheets">Export CSV</button>
+      </div>
+      <div id="vlist"></div>
+    </section>
+
+    <section id="patterns" class="tab" hidden>
+      <div class="filters">
+        <span class="hint">Winners = top quarter by</span>
+        <select id="pscore"><option value="x_normal">× channel normal</option><option value="x_subs">× subs</option><option value="per_day">views / day</option></select>
+        <span class="seg" id="pkind"><button type="button" data-kind="" class="on">All videos</button><button type="button" data-kind="long">Long</button><button type="button" data-kind="short">Short</button></span>
+      </div>
+      <div id="pbody"></div>
+    </section>
+
+    <section id="ideas" class="tab" hidden><div id="ilist"></div></section>
+    <div id="toast" hidden></div>
+    <script type="module" src="/static/scout.js"></script>
+  </body>
+</html>

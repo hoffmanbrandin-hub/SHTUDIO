@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.part
+release/out/
+bundle.txt
+desktop/node_modules/
+desktop/runtime/
+desktop/dist/

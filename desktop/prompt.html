@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Shtudio</title>
+<style>
+  body { margin: 0; padding: 20px; background: #1b1c1b; color: #e8e8e8; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  label { display: block; white-space: pre-wrap; margin-bottom: 12px; }
+  input { width: 100%; box-sizing: border-box; padding: 9px 10px; background: #0a0b0a; color: inherit; border: 1px solid #3a3c3a; border-radius: 5px; font: inherit; }
+  input:focus { outline: 2px solid #34c172; outline-offset: -1px; }
+  div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  button { padding: 7px 18px; background: #2c2e2c; color: inherit; border: 1px solid #3a3c3a; border-radius: 5px; font: inherit; }
+  button[type="submit"] { background: #1e7d46; border-color: #1e7d46; color: #fff; }
+</style>
+<form id="f">
+  <label for="v" id="m"></label>
+  <input id="v" autocomplete="off" spellcheck="false" />
+  <div><button type="button" id="no">Cancel</button><button type="submit">OK</button></div>
+</form>
+<script>
+  const $ = (id) => document.getElementById(id);
+  shtudioDesktop.question().then(([m, v]) => (($("m").textContent = m), ($("v").value = v), $("v").focus(), $("v").select()));
+  $("f").onsubmit = (e) => (e.preventDefault(), shtudioDesktop.answer($("v").value));
+  $("no").onclick = () => shtudioDesktop.answer(null);
+  addEventListener("keydown", (e) => e.key === "Escape" && shtudioDesktop.answer(null));
+</script>

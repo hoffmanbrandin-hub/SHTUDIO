@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Shtudio</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2334c172'/%3E%3Ctext x='16' y='24' font-family='Segoe UI,Arial,sans-serif' font-size='22' font-weight='900' text-anchor='middle' fill='%230a0b0a'%3ES%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/static/app.css" />
+  </head>
+  <body>
+    <aside id="nav">
+      <div class="brand"><span class="logo">S</span><span>Shtudio</span></div>
+      <a class="on" href="#">Projects</a>
+      <a href="#" id="openroot" title="Every project is a folder in here">Open library folder</a>
+      <h3>Apps</h3>
+      <button type="button" class="app" id="app-sounds" data-app="sounds" title="Your sound-effect library, in its own window">
+        <span class="ai">♪</span><span><b>Shtudio Sounds</b><small>Sound effects</small></span><i class="dot"></i>
+      </button>
+      <button type="button" class="app" id="app-scout" data-app="scout" title="What's working in your niche on YouTube, in its own window">
+        <span class="ai">↗</span><span><b>Shtudio Scout</b><small>Video ideas</small></span><i class="dot"></i>
+      </button>
+      <p id="appmsg" class="appmsg" hidden></p>
+      <div class="grow"></div>
+      <p id="sub" class="foot"></p>
+    </aside>
+    <main>
+      <div id="warn"></div>
+      <h2>New project</h2>
+      <div class="tiles">
+        <button class="tile big" id="upbtn" type="button" title="Pick a video (or drop one anywhere on this window): it opens in its own window to draw over">
+          <span class="pv film"></span><b>New from video</b><span>Pick or drop a recording</span>
+        </button>
+        <button class="tile" type="button" data-size="1920x1080"><span class="pv" style="aspect-ratio: 16/9"></span><b>Widescreen</b><span>1920 × 1080 · 16:9</span></button>
+        <button class="tile" type="button" data-size="1080x1920"><span class="pv" style="aspect-ratio: 9/16"></span><b>Shorts / Reels</b><span>1080 × 1920 · 9:16</span></button>
+        <button class="tile" type="button" data-size="1080x1080"><span class="pv" style="aspect-ratio: 1"></span><b>Square</b><span>1080 × 1080 · 1:1</span></button>
+        <button class="tile" type="button" data-size="3840x2160"><span class="pv" style="aspect-ratio: 16/9"></span><b>4K</b><span>3840 × 2160 · 16:9</span></button>
+        <button class="tile alt" type="button" id="nfbtn"><span class="pv font">Aa</span><b>Font sheet</b><span>Your handwriting as a font</span></button>
+      </div>
+      <p class="blankhint">The four sizes start a <b>blank</b> project (no video).</p>
+      <input type="file" id="upfile" accept="video/*,.mkv" hidden />
+      <div id="upmsg" class="msg" role="status"></div>
+
+      <div class="projhead">
+        <h2>Projects <span id="count"></span></h2>
+        <div class="seg" id="kind" role="group" aria-label="Show">
+          <button type="button" data-kind="" class="on">All</button><button type="button" data-kind="video">Videos</button
+          ><button type="button" data-kind="blank">Blank</button><button type="button" data-kind="font">Font sheets</button>
+        </div>
+        <input id="q" type="search" placeholder="Search projects…  ( / )" spellcheck="false" autocomplete="off" />
+      </div>
+      <div id="lib"><p class="empty">No projects yet. Press <b>New from video</b> (or drop a video on this window) to draw over a recording, or pick a size for a blank one.</p></div>
+    </main>
+    <div id="drop" hidden><div>Drop the video: it opens as a new project</div></div>
+    <script src="/static/app.js"></script>
+  </body>
+</html>

@@ -10,10 +10,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "3.13" } # (the same as PY in desktop/build_runtime.py)
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: "22", cache: npm, cache-dependency-path: desktop/package-lock.json }
       - run: python desktop/build_runtime.py
       - run: npm ci
@@ -29,7 +29,7 @@ jobs:
       - name: Try the built app
         run: node smoke.mjs dist/win-unpacked/Shtudio.exe shot.png
         working-directory: desktop
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: Shtudio-Windows, path: "desktop/dist/*.exe\ndesktop/shot.png", if-no-files-found: warn }
       - name: Release

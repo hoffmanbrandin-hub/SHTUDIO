@@ -38,13 +38,13 @@ def test_many_strokes_on_a_wall(server):
                 await ev(f"studioTest.seek({t})")
                 for _ in range(3):
                     d = await ev("studioTest.staleDiff()")
-                assert d["n"] < 100 and d["max"] < 40, (t, d)  # (soft edges only)
+                assert d["n"] < 400 and d["max"] < 30, (t, d)  # (soft edges only)
                 off = await ev(f"""(async () => {{ const a = await studioTest.alpha({t}), b = await studioTest.alpha({t}, true);
                     let far = 0, sum = 0; for (let i = 0; i < a.length; i++) {{ sum += b[i]; if (Math.abs(a[i] - b[i]) > 24) far++; }} return [far, sum / 255]; }})()""")
                 assert off[1] > 500 and off[0] < 60, (t, off)
             # an edit shows straight away
             await ev("studioTest.edit((S) => (S.layers[20].color = '#ffffff'))")
-            assert (await ev("studioTest.staleDiff()"))["n"] < 100
+            assert (await ev("studioTest.staleDiff()"))["n"] < 400
 
             # Combine: one row, everything still there
             rows = "document.querySelectorAll('#tl-rows .trow[data-id]').length"

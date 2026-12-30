@@ -71,6 +71,7 @@ function selbarHtml(Ls) {
     `<label title="Exit: plays just before it ends">Exit <select id="sb-exit">${mixed(ex)}${opts(EXITS, ex, "none")}</select></label>` +
     `<label title="Loop: keeps it moving">Loop <select id="sb-loop">${mixed(lo)}${opts(LOOPS, lo, "none")}</select></label>` +
     (canGoBehind(Ls) ? `<button type="button" id="sb-behind" class="${Ls.every((L) => L.behind) ? "on" : ""}" title="Go behind whatever is in front of the surface: people, pillars, furniture (uses the Dolly take's depth)">Behind</button>` : "") +
+    (Ls.length > 1 && !foldOf(Ls[0]) ? `<button type="button" id="sb-combine" title="Combine them into one row on the timeline (they stay editable: open the row with its arrow)">Combine</button>` : "") +
     `<button type="button" id="sb-split" title="Split at the playhead (Ctrl+Shift+D)">Split</button>` +
     `<button type="button" id="sb-dup" title="Duplicate (Ctrl+D)">Duplicate</button>` +
     `<button type="button" id="sb-del" title="Delete">Delete</button>`
@@ -85,6 +86,7 @@ function wireSelbar() {
     e.target.value !== "__mixed" &&
     edit(() => Ls().forEach((M) => (e.target.value ? (M.loopfx = { amt: 1, speed: e.target.value === "spin" ? 0.25 : 1, ...(M.loopfx || {}), mode: e.target.value }) : delete M.loopfx)));
   if ($("sb-behind")) $("sb-behind").onclick = () => goBehind(Ls(), !Ls().every((L) => L.behind));
+  if ($("sb-combine")) $("sb-combine").onclick = () => combineSel();
   $("sb-split").onclick = () => splitSel();
   $("sb-dup").onclick = () => duplicate();
   $("sb-del").onclick = () => removeSel();
@@ -99,7 +101,7 @@ function placeSelbar() {
   if (!boxes.length) return void (selbar.hidden = true);
   // what the bar's buttons depend on, as one plain string (built every draw, so kept cheap)
   let key = S.camera ? "c" : "-";
-  for (const L of Ls) key += `|${L.id} ${followOf(L)} ${L.behind} ${L.exit?.mode} ${L.loopfx?.mode}`;
+  for (const L of Ls) key += `|${L.id} ${followOf(L)} ${L.behind} ${!!foldOf(L)} ${L.exit?.mode} ${L.loopfx?.mode}`;
   for (const k of S.tracks || []) key += `|${k.id} ${k.name}${k.motion || k.plane ? "+" : ""}`; // (names: the Stick to list shows them)
   if (key !== selbarKey || !selbar.childElementCount) {
     selbarKey = key;

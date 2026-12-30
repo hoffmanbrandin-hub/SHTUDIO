@@ -409,7 +409,8 @@ window.studioTest = {
     const b = grab();
     let n = 0, max = 0;
     for (let i = 0; i < a.length; i++) {
-      const d = Math.abs(a[i] - b[i]);
+      const j = i | 3; // (its opacity: a colour counts for as much as it shows)
+      const d = i === j ? Math.abs(a[i] - b[i]) : Math.abs(a[i] * a[j] - b[i] * b[j]) / 255;
       if (d > 8) n++;
       if (d > max) max = d;
     }
@@ -426,13 +427,15 @@ window.studioTest = {
     return { ms: +(performance.now() - a).toFixed(1), chars: txt.length };
   },
   autosave: () => ((dirty = true), autosave()),
-  async alpha(t) {
+  async alpha(t, plain = false) { // (plain: every layer drawn on its own)
     await assetsReady(t);
+    layerCacheOff = plain;
     const c = document.createElement("canvas");
     c.width = S.width;
     c.height = S.height;
     const x = c.getContext("2d", { willReadFrequently: true });
     renderFrame(x, t, null);
+    layerCacheOff = false;
     const d = x.getImageData(0, 0, S.width, S.height).data;
     return Array.from({ length: S.width * S.height }, (_, i) => d[i * 4 + 3]);
   },

@@ -644,6 +644,9 @@ def clean(scene, grab_dir):
             mk.append(c)
     if mk:
         out["markers"] = sorted(mk, key=lambda m: m["t"])
+    folds = {re.sub(r"[^A-Za-z0-9_-]", "", str(g))[:16]: str(n)[:80] for g, n in list(_dict(scene.get("folds")).items())[:500]}
+    if folds:  # groups shown as one row on the timeline: {group: its name}
+        out["folds"] = folds
     dl = scene.get("dolly")  # a linked Deadlock Dolly take: Surface trackers use its camera (dolly.py)
     if isinstance(dl, dict) and isinstance(dl.get("dir"), str) and dl["dir"].strip():
         out["dolly"] = {"dir": dl["dir"].strip()[:500], "frames": int(_num(dl.get("frames"), 0, 10 ** 7, 0)),

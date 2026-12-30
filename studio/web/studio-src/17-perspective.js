@@ -92,6 +92,72 @@ function surfaceH(L, t) {
   const r = L.follow_ref ?? sceneT(k.ref);
   return hMul(planeHAt(k, t), hInv(planeHAt(k, r)));
 }
+// ---- Several layers on one surface, warped as one picture
+const onNow = (L, t) => !(L.out != null && t >= L.out - 1e-9) && !(L.in != null && t < L.in - 1e-9);
+// layers with the same key can be drawn flat together (same surface, pinned at the same moment, nothing of their own in 3D)
+function runKey(L, t) {
+  if (!L.follow || L.matte || L.clip || L.spot || L.parent || !isSurface(L.follow)) return null;
+  const st = state(L, t);
+  return st.tx || st.ty ? null : `${L.follow} ${L.follow_ref} ${L.follow_quad || ""} ${!!L.behind}`;
+}
+const runSheet = document.createElement("canvas"); // the flat picture of the last long run...
+let runSeen = "", runDrawn = null; // ...and what it shows: while nothing in it changes, it's only warped again
+function drawRun(Ls, t) {
+  Ls = Ls.filter((L) => onNow(L, t));
+  if (!Ls.length) return true;
+  const L0 = Ls[0], front = L0.behind && frontPicture(L0, t);
+  if (front) return drawBehind(L0, t, front, () => drawRunFlat(Ls, t) || Ls.forEach((L) => drawLayerWhole(L, t))), true;
+  return drawRunFlat(Ls, t);
+}
+function drawRunFlat(Ls, t) {
+  const m = ctx.getTransform(), V = [m.a, m.c, m.e, m.b, m.d, m.f, 0, 0, 1];
+  const Hd = hMul(hMul(V, layerHom(Ls[0], t)), hInv(V));
+  const flat = () => Ls.forEach((L) => withSkip(L, () => drawLayerFx(L, t)));
+  if (!previewDraw) {
+    const out = glWarp(onSheet("warp", flat), Hd);
+    return !!out && (blitSheet(out), true);
+  }
+  // preview: only the area they cover
+  let box = null;
+  for (const L of Ls) {
+    const b = flatBox(L, t, m);
+    if (b) box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b;
+  }
+  if (!box) return true; // (nothing drawn yet)
+  if (box[2] - box[0] > WARP_MAX || box[3] - box[1] > WARP_MAX) return false; // (zoomed far in: one by one)
+  const out = landing(box, Hd);
+  if (out === "none") return true;
+  const w = box[2] - box[0], h = box[3] - box[1];
+  let sig = `${box}|${m.a},${m.b},${m.c},${m.d},${m.e},${m.f}`;
+  for (const L of Ls) {
+    const s = sig === null ? null : stillSig(L, t, true);
+    sig = s === null ? null : `${sig}|${s}${layerText(L)}`;
+  }
+  if (sig === null || sig !== runDrawn) {
+    const g = runSheet.getContext("2d");
+    if (runSheet.width !== w || runSheet.height !== h) (runSheet.width = w), (runSheet.height = h);
+    else g.reset();
+    g.setTransform(m.a, m.b, m.c, m.d, m.e - box[0], m.f - box[1]);
+    const main = ctx;
+    ctx = g;
+    cacheDrawing = sig !== null && sig === runSeen; // (kept from here on: worth drawing at full quality)
+    try {
+      flat();
+    } finally {
+      ctx = main;
+      runDrawn = cacheDrawing ? sig : null;
+      cacheDrawing = false;
+    }
+    runSeen = sig || "";
+  }
+  const pic = glWarp(runSheet, Hd, [box[0], box[1]], out);
+  if (!pic) return false;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(pic, out[0], out[1]);
+  ctx.restore();
+  return true;
+}
 // for handles and picking: the surface's move, simplified to a flat (affine) one around the layer's position
 function surfaceAffine(L, t) {
   const H = surfaceH(L, t), st = state(L, t);
@@ -261,24 +327,34 @@ function drawWarped(L, t, H) {
 const warpSmall = document.createElement("canvas");
 const WARP_MAX = 4096; // (pixels a side for the flat area)
 function warpCrop(L, t, m, Hd) {
-  const q = withSkip(L, () => quadAffine(L, t));
-  if (!q) return null;
-  const CW = ctx.canvas.width, CH = ctx.canvas.height, px = (S.width * view.s) / 100;
-  const spread = (fxSpread(L, t, activeFx(L).filter((f) => FX[f.type].kind !== "geom"), px) + 2 * px) * Math.max(1, Math.hypot(m.a, m.b) / (view.s || 1)) + 4;
-  const xs = q.map(([x, y]) => m.a * x + m.c * y + m.e), ys = q.map(([x, y]) => m.b * x + m.d * y + m.f);
-  let sx = Math.floor(Math.min(...xs) - spread), sy = Math.floor(Math.min(...ys) - spread);
-  let sx1 = Math.ceil(Math.max(...xs) + spread), sy1 = Math.ceil(Math.max(...ys) + spread);
+  const b = flatBox(L, t, m);
+  if (!b) return null;
+  let [sx, sy, sx1, sy1] = b;
   // The flat area is kept whole even past the canvas: zoomed in, the surface can carry a layer onto the screen from
   // a flat spot that's off it (cut to the canvas, it vanished). Only a huge one is cut to the canvas.
-  if (sx1 - sx > WARP_MAX || sy1 - sy > WARP_MAX) (sx = Math.max(0, sx)), (sy = Math.max(0, sy)), (sx1 = Math.min(CW, sx1)), (sy1 = Math.min(CH, sy1));
+  if (sx1 - sx > WARP_MAX || sy1 - sy > WARP_MAX) (sx = Math.max(0, sx)), (sy = Math.max(0, sy)), (sx1 = Math.min(ctx.canvas.width, sx1)), (sy1 = Math.min(ctx.canvas.height, sy1));
   if (sx1 - sx < 1 || sy1 - sy < 1) return "none";
-  // where the flat area's corners land (if any lands behind the camera, the whole canvas is safest)
+  const out = landing([sx, sy, sx1, sy1], Hd);
+  return out === "none" ? out : [sx, sy, sx1 - sx, sy1 - sy, out];
+}
+// a layer's own flat area on the canvas [x0, y0, x1, y1], with how far its glow / filters spread (null: nothing there)
+function flatBox(L, t, m) {
+  const q = withSkip(L, () => quadAffine(L, t));
+  if (!q) return null;
+  const px = (S.width * view.s) / 100;
+  const spread = (fxSpread(L, t, activeFx(L).filter((f) => FX[f.type].kind !== "geom"), px) + 2 * px) * Math.max(1, Math.hypot(m.a, m.b) / (view.s || 1)) + 4;
+  const xs = q.map(([x, y]) => m.a * x + m.c * y + m.e), ys = q.map(([x, y]) => m.b * x + m.d * y + m.f);
+  return [Math.floor(Math.min(...xs) - spread), Math.floor(Math.min(...ys) - spread), Math.ceil(Math.max(...xs) + spread), Math.ceil(Math.max(...ys) + spread)];
+}
+// where a flat area lands once warped: [x, y, w, h] on the canvas, or "none" (if any of it lands behind the camera, the
+// whole canvas is safest)
+function landing([sx, sy, sx1, sy1], Hd) {
+  const CW = ctx.canvas.width, CH = ctx.canvas.height;
   const ws = [[sx, sy], [sx1, sy], [sx1, sy1], [sx, sy1]].map(([x, y]) => [Hd[6] * x + Hd[7] * y + Hd[8], x, y]);
   if (ws.every(([w]) => w <= 0)) return "none";
-  if (ws.some(([w]) => w <= 1e-6)) return [sx, sy, sx1 - sx, sy1 - sy, [0, 0, CW, CH]];
+  if (ws.some(([w]) => w <= 1e-6)) return [0, 0, CW, CH];
   const ds = ws.map(([, x, y]) => hApply(Hd, x, y));
   const ox = Math.max(0, Math.floor(Math.min(...ds.map((d) => d[0])) - 2)), oy = Math.max(0, Math.floor(Math.min(...ds.map((d) => d[1])) - 2));
   const ox1 = Math.min(CW, Math.ceil(Math.max(...ds.map((d) => d[0])) + 2)), oy1 = Math.min(CH, Math.ceil(Math.max(...ds.map((d) => d[1])) + 2));
-  if (ox1 - ox < 1 || oy1 - oy < 1) return "none";
-  return [sx, sy, sx1 - sx, sy1 - sy, [ox, oy, ox1 - ox, oy1 - oy]];
+  return ox1 - ox < 1 || oy1 - oy < 1 ? "none" : [ox, oy, ox1 - ox, oy1 - oy];
 }

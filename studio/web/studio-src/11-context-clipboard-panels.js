@@ -59,6 +59,7 @@ function layerMenu(e) {
     ["End at playhead", "Alt+]", () => press("]", { altKey: true })],
     L && L.out != null && ["Remove end point", "", () => edit(() => selectedLayers().forEach((M) => delete M.out))],
     "-",
+    n > 1 && !(L && foldOf(L)) ? ["Combine into one row", "", () => combineSel()] : null,
     n > 1 ? ["Group", "Ctrl+G", () => press("g", C)] : null,
     L && L.group ? ["Ungroup", "Ctrl+Shift+G", () => press("g", { ...C, shiftKey: true })] : null,
     ["Hide", "Ctrl+3", () => press("3", C)],

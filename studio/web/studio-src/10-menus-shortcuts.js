@@ -51,6 +51,7 @@ const MENUS = [
     ["Trim end to playhead", "W", () => trimSel("end")],
     ["Split at playhead", "Ctrl+Shift+D", () => splitSel()],
     "-",
+    ["Combine into one row", "", () => combineSel()],
     ["Group", "Ctrl+G", () => press("g", C)],
     ["Ungroup", "Ctrl+Shift+G", () => press("g", { ...C, shiftKey: true })],
     ["Clip to layer below (mask)", "Ctrl+Alt+G", () => toggleClip()],

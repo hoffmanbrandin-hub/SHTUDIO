@@ -95,7 +95,8 @@ function renderTimeline() {
     html += `<div class="endmark" style="left:${laneX(S.duration)}px" title="The animation ends here (automatic: just after the last thing that moves). Exports stop here.">end ${S.duration.toFixed(2)}s</div>`;
   html += workHtml() + markersHtml();
   r.innerHTML = html;
-  const rows = [...S.layers].reverse(); // top of the list = drawn on top, like CapCut
+  const inFold = new Set();
+  const rows = [...S.layers].reverse().filter((L) => !foldOf(L) || (!inFold.has(L.group) && inFold.add(L.group))); // top of the list = drawn on top, like CapCut
   const icon = { stroke: ICON.pen, image: ICON.image, text: ICON.text, flip: ICON.flip };
   const trackRows = (S.tracks || [])
     .filter((k) => !k.owner && !isTracker(k)) // trackers live in the Track tool (M) and Properties ▸ Stick to, not as rows
@@ -113,6 +114,7 @@ function renderTimeline() {
     trackRows +
     rows
       .map((L) => {
+        if (foldOf(L)) return foldRow(L);
         const dr = L.draw;
         const bar =
           dr && L.type
@@ -134,7 +136,7 @@ function renderTimeline() {
         const ticks = (L.frames || []).map((f) => `<div class="ftick" style="left:${laneX(f.t)}px" title="drawing at ${f.t.toFixed(2)}s"></div>`).join("");
         const gi = L.group ? groupColor(L.group) : "";
         const lc = gi || (L.matte ? LABEL.matte : LABEL[L.type]);
-        return `<div class="trow ${sels.has(L.id) ? "sel" : ""}" data-id="${L.id}" style="--lc:${lc}"><div class="nm"><span class="eye ${L.visible === false ? "off" : ""}" data-eye="${L.id}" title="Show / hide (Ctrl+3)">${ICON.eye}</span><span class="eye ${L.locked ? "" : "off"}" data-lock="${L.id}" title="Lock: can't be clicked or dragged on the canvas (Ctrl+L)">${ICON.lock}</span><span class="lbl" style="background:${lc}" title="${gi ? "In a group (Ctrl+Shift+G ungroups)" : "Label colour"}"></span><span class="ty">${L.matte ? ICON.matte : icon[L.type]}</span><span class="lname">${esc(L.name)}</span></div><div class="lane">${hold}${bar}${cutHead}${ticks}${dias}${slipHtml(L)}</div></div>`;
+        return `<div class="trow ${sels.has(L.id) ? "sel" : ""}" data-id="${L.id}" style="--lc:${lc}"><div class="nm"><span class="eye ${L.visible === false ? "off" : ""}" data-eye="${L.id}" title="Show / hide (Ctrl+3)">${ICON.eye}</span><span class="eye ${L.locked ? "" : "off"}" data-lock="${L.id}" title="Lock: can't be clicked or dragged on the canvas (Ctrl+L)">${ICON.lock}</span><span class="lbl" style="background:${lc}" title="${gi ? "In a group (Ctrl+Shift+G ungroups)" : "Label colour"}"></span>${L.group ? `<span class="fold" data-fold="${L.group}" title="Show this group as one row">▾</span>` : ""}<span class="ty">${L.matte ? ICON.matte : icon[L.type]}</span><span class="lname">${esc(L.name)}</span></div><div class="lane">${hold}${bar}${cutHead}${ticks}${dias}${slipHtml(L)}</div></div>`;
       })
       .join("") +
     (rows.length ? "" : `<p class="empty">No layers yet: pick the ✎ pen and draw on the frame.</p>`) +
@@ -333,12 +335,30 @@ $("ruler").addEventListener("pointerdown", (e) => {
 const keySel = new Set(); // "layerId|time" of each selected keyframe (all its properties at that time move together)
 const kref = (id, t) => `${id}|${+t.toFixed(4)}`;
 let lastRow = null, lastKey = null;
+const rowIds = () => [...$("tl-rows").querySelectorAll(".trow[data-id]")].map((r) => r.dataset.id); // one per row shown
 const rowOrder = () => [...S.layers].reverse().map((L) => L.id); // top of the timeline first
+// a folded group's row: when its first layer starts to when its last one is drawn (drag it to move them all)
+function foldRow(L) {
+  const Ls = S.layers.filter((M) => M.group === L.group);
+  const a = Math.min(...Ls.map(startOf)), b = Math.max(a, ...Ls.map((M) => (M.draw ? M.draw.end : startOf(M))));
+  const out = Ls.every((M) => M.out != null) ? Math.max(...Ls.map((M) => M.out)) : Math.max(S.duration, tl.span);
+  const px = (t) => (t / tl.span) * laneWidth(), c = groupColor(L.group);
+  const on = Ls.some((M) => M.visible !== false), locked = Ls.every((M) => M.locked);
+  return `<div class="trow folded ${sels.has(L.id) ? "sel" : ""}" data-id="${L.id}" style="--lc:${c}"><div class="nm"><span class="eye ${on ? "" : "off"}" data-eye="${L.id}" title="Show / hide all of them">${ICON.eye}</span><span class="eye ${locked ? "" : "off"}" data-lock="${L.id}" title="Lock all of them">${ICON.lock}</span><span class="lbl" style="background:${c}"></span><span class="fold" data-fold="${L.group}" title="Open it: show its ${Ls.length} layers">▸</span><span class="lname">${esc(foldOf(L))}</span><span class="hint">${Ls.length}</span></div><div class="lane"><div class="hold" style="left:${laneX(b)}px;width:${Math.max(0, px(out - b))}px"></div><div class="bar" data-id="${L.id}" style="left:${laneX(a)}px;width:${Math.max(4, px(b - a))}px" title="${Ls.length} layers, ${a.toFixed(2)}–${b.toFixed(2)}s: drag to move them all"></div></div></div>`;
+}
 function rowDown(e, id) {
   if (e.button !== 0) return;
   const L = layer(id);
-  if (e.target.closest("[data-eye]")) return edit(() => (L.visible = L.visible === false));
-  if (e.target.closest("[data-lock]")) return edit(() => (L.locked ? delete L.locked : (L.locked = true)));
+  const fold = e.target.closest("[data-fold]"), all = foldOf(L) ? S.layers.filter((M) => M.group === L.group) : [L];
+  if (fold) return foldGroup(fold.dataset.fold, !foldOf(L));
+  if (e.target.closest("[data-eye]")) {
+    const on = all.some((M) => M.visible !== false);
+    return edit(() => all.forEach((M) => (M.visible = !on)));
+  }
+  if (e.target.closest("[data-lock]")) {
+    const on = all.every((M) => M.locked);
+    return edit(() => all.forEach((M) => (on ? delete M.locked : (M.locked = true))));
+  }
   e.preventDefault();
   const y0 = e.clientY;
   let target = null, line = null;
@@ -364,7 +384,8 @@ function rowDown(e, id) {
       if (line) {
         line.remove();
         const order = rowOrder(), moving = order.filter((x) => sels.has(x));
-        const before = order.slice(0, target).filter((x) => !sels.has(x)).length;
+        const below = rowIds()[target]; // (a folded group is one row but many layers)
+        const before = (below ? order.slice(0, order.indexOf(below)) : order).filter((x) => !sels.has(x)).length;
         const rest = order.filter((x) => !sels.has(x));
         const next = [...rest.slice(0, before), ...moving, ...rest.slice(before)];
         return edit(() => (S.layers = next.reverse().map((x) => layer(x))));
@@ -538,7 +559,8 @@ function renameRow(id) {
   const inp = document.createElement("input");
   inp.type = "text";
   inp.className = "rename";
-  inp.value = layer(id).name;
+  const g = foldOf(layer(id)) && layer(id).group, name = g ? S.folds[g] : layer(id).name;
+  inp.value = name;
   span.replaceWith(inp);
   inp.select();
   let over = false;
@@ -546,7 +568,7 @@ function renameRow(id) {
     if (over) return;
     over = true;
     const v = inp.value.trim();
-    if (keep && v && v !== layer(id).name) edit(() => (layer(id).name = v.slice(0, 80)));
+    if (keep && v && v !== name) edit(() => (g ? (S.folds[g] = v.slice(0, 80)) : (layer(id).name = v.slice(0, 80))));
     else renderTimeline();
   };
   inp.onkeydown = (e) => {

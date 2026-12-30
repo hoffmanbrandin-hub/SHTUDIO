@@ -2310,3 +2310,6 @@ body.popwin > .win {
 .tpsrc { white-space: nowrap; color: #f0b64a; }
 .tpsrc.exact { color: #5fd694; }
 #selbar button.on { background: var(--accbtn); color: #fff; }
+.trow .fold { cursor: pointer; width: 14px; text-align: center; color: var(--mut, #a3a3a3); flex: none; }
+.trow .fold:hover { color: #fff; }
+.trow.folded .lname { font-weight: 600; }

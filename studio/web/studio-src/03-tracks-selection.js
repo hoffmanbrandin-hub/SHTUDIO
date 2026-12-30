@@ -140,9 +140,25 @@ function groupSel() {
   edit(() => selectedLayers().forEach((L) => (L.group = id)));
   toast(`Grouped ${sels.size} layers · Ctrl+Shift+G ungroups`);
 }
+// Layer ▸ Combine into one row: the selected layers become a group that takes one row on the timeline (its layers are all
+// still there: the arrow on the row opens it). Hundreds of strokes then handle like one layer.
+function combineSel() {
+  const Ls = selectedLayers();
+  if (Ls.length < 2) return toast("Select two or more layers to combine (Ctrl/Shift+click, or drag a box).");
+  const g = "g" + newId().slice(0, 8), n = Object.keys(S.folds || {}).length + 1;
+  edit(() => {
+    const at = S.layers.indexOf(Ls.at(-1)), on = new Set(Ls);
+    S.layers = [...S.layers.slice(0, at).filter((L) => !on.has(L)), ...Ls, ...S.layers.slice(at + 1)]; // (together, where the top one was)
+    Ls.forEach((L) => (L.group = g));
+    (S.folds ||= {})[g] = `Drawing ${n}`;
+  });
+  toast(`Combined ${Ls.length} layers into one row. The ▸ on the row opens it; double-click its name to rename it.`, 5000);
+}
+const foldOf = (L) => (L.group && S.folds?.[L.group]) || null; // the row's name when L's group is folded
+const foldGroup = (g, on) => edit(() => (on ? ((S.folds ||= {})[g] = `Group of ${S.layers.filter((L) => L.group === g).length}`) : delete S.folds[g]));
 function ungroupSel() {
   if (!selectedLayers().some((L) => L.group)) return;
-  edit(() => selectedLayers().forEach((L) => delete L.group));
+  edit(() => selectedLayers().forEach((L) => (S.folds && delete S.folds[L.group], delete L.group)));
   toast("Ungrouped");
 }
 const selectedLayers = () => S.layers.filter((l) => sels.has(l.id));

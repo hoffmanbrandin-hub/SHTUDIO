@@ -723,7 +723,7 @@ function drawContentInner(t, editing, only = null) {
   const mattes = S.layers.filter((L) => L.matte && shown(L));
   if (!mattes.length) {
     ghosts();
-    for (const L of S.layers) if (shown(L)) drawLayer(L, t);
+    drawLayers(S.layers.filter(shown), t);
     return;
   }
   // drawings go on their own sheet so a matte can cut them out without cutting the footage
@@ -734,7 +734,7 @@ function drawContentInner(t, editing, only = null) {
   ctx = sheet.getContext("2d");
   ctx.setTransform(main.getTransform()); // the view (and any camera move)
   ghosts();
-  for (const L of S.layers) if (shown(L)) drawLayer(L, t);
+  drawLayers(S.layers.filter(shown), t);
   ctx = main;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -915,6 +915,18 @@ function drawFiltered(L, t, fx) {
   ctx.drawImage(src, 0, 0, sheet.width, sheet.height, x0, y0, sheet.width, sheet.height);
   ctx.restore();
 }
+// Layers, bottom to top. Ones in a row that are stuck to the same surface at the same moment are drawn flat together
+// and put in perspective once: hundreds of strokes on a wall cost about as much as one (see drawRun, 17).
+function drawLayers(Ls, t) {
+  if (layerCacheOff || ghostA !== 1) return Ls.forEach((L) => drawLayer(L, t));
+  for (let i = 0; i < Ls.length; ) {
+    const key = runKey(Ls[i], t);
+    let j = i + 1;
+    if (key) while (j < Ls.length && runKey(Ls[j], t) === key) j++;
+    if (j - i < 2 || !drawRun(Ls.slice(i, j), t)) for (let k = i; k < j; k++) drawLayer(Ls[k], t);
+    i = j;
+  }
+}
 function drawLayer(L, t) {
   if (L.out != null && t >= L.out - 1e-9) return; // ended (trimmed)
   if (L.in != null && t < L.in - 1e-9) return; // not on yet (its start was trimmed)
@@ -943,8 +955,8 @@ function frontPicture(L, t) {
   if (im) frontLast.set(k.id, im);
   return im || frontLast.get(k.id) || null;
 }
-function drawBehind(L, t, front) {
-  const sh = onSheet("behind", () => drawLayerWhole(L, t));
+function drawBehind(L, t, front, drawIt = () => drawLayerWhole(L, t)) {
+  const sh = onSheet("behind", drawIt);
   const main = ctx;
   ctx = sh.getContext("2d"); // (still in the scene's own view: the picture covers the whole frame, like the footage)
   ctx.save();
@@ -997,8 +1009,8 @@ function layerText(L) {
   return s;
 }
 // what decides the layer's look apart from its own settings, or null when it may look different a frame later
-function stillSig(L, t) {
-  if (followOf(L) || L.parent || L.seq || L.type === "flip" || L.clip || L.matte) return null;
+function stillSig(L, t, flat = false) { // (flat: as drawn before its surface carries it)
+  if ((followOf(L) && !flat) || L.parent || L.seq || L.type === "flip" || L.clip || L.matte) return null;
   if ((L.loopfx && LOOPS[L.loopfx.mode]) || exitAt(L, t)) return null;
   if (activeFx(L).some((f) => FX[f.type].moving)) return null; // grain, line boil: new every frame
   if (L.type === "image" && !getImg(L.src)) return null; // (still loading)

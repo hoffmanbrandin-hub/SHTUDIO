@@ -2,6 +2,7 @@
 //   node smoke.mjs                     the code in this folder (needs SHTUDIO_PYTHON and ffmpeg on the PATH)
 //   node smoke.mjs dist/.../Shtudio.exe   a built app
 import { _electron as electron } from "playwright-core";
+import { spawnSync } from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -73,6 +74,21 @@ try {
     await launcher.click(`.app[data-app="${k}"]`);
     await until(`${k} opens`, async () => app.windows().some((w) => w.url().includes(`:${PORT + (k === "sounds" ? 2 : 3)}/`)), 20);
   }
+  // tracking a video whose last frame is a hair short of its length (the tracker once waited at 99% for ever here)
+  const post = (p, body, type = "application/json") => fetch(home + p, { method: "POST", headers: { "Content-Type": type }, body }).then((r) => r.json());
+  const ff = exe ? path.join(path.dirname(path.resolve(exe)), "resources", "runtime", "ffmpeg", "bin", "ffmpeg.exe") : "ffmpeg", clip = path.join(tmp, "clip.mp4");
+  spawnSync(ff, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=2", "-pix_fmt", "yuv420p", clip]);
+  const { folder } = await post("/api/upload?name=clip.mp4", fs.readFileSync(clip), "application/octet-stream");
+  await post("/api/studio_open", JSON.stringify({ folder }));
+  const scene = { version: 1, width: 640, height: 360, fps: 30, duration: 2, layers: [], tracks: [{ id: "smoke1", name: "Wall", mode: "surface", box: [20, 20, 70, 70], corners: [[20, 20], [70, 20], [70, 70], [20, 70]], start: 0, end: 2, ref: 0 }] };
+  const { job, error } = await post("/api/scene", JSON.stringify({ action: "track", folder, grab: "studio", scene, track: "smoke1" }));
+  let state = error || "";
+  await until("tracking finishes", async () => {
+    const j = (await fetch(home + "/api/state").then((r) => r.json())).jobs.find((x) => x.id === job);
+    state = j ? `${j.status} ${j.percent}% ${j.error || ""}` : state;
+    return j?.status === "done";
+  }, 45);
+  console.log("      " + state);
   const snd = await fetch(`http://127.0.0.1:${PORT + 2}/api/file?key=nope`);
   ok("Sounds answers for a missing file", snd.status === 404);
   await app.evaluate(({ dialog }) => { globalThis.asked = 0; dialog.showMessageBoxSync = () => (globalThis.asked++, 1); });

@@ -134,5 +134,9 @@ try {
 } finally {
   await Promise.race([app.close(), new Promise((r) => setTimeout(r, 15000))]);
 }
-await until("closing it stops the server", async () => !(await fetch(home + "/api/state").then(() => true, () => false)), 15);
+const stopped = await until("closing it stops the server", async () => !(await fetch(home + "/api/state").then(() => true, () => false)), 15);
+if (process.platform === "win32") {
+  console.log("QUITLOG\n" + fs.readFileSync(path.join(os.tmpdir(), "quit.log"), "utf-8").split("\n").slice(-9).join("\n"));
+  console.log(spawnSync("powershell", ["-NoProfile", "-c", "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'shtudio|python|ffmpeg' } | ForEach-Object { \"$($_.ProcessId) <- $($_.ParentProcessId) $($_.Name) $($_.CommandLine)\".Substring(0, 150) }"], { encoding: "utf-8" }).stdout);
+}
 process.exit();

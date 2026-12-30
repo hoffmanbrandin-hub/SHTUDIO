@@ -187,13 +187,16 @@ else {
     Menu.setApplicationMenu(null); // (its shortcuts, like Ctrl+W and Ctrl+R, would get in the way of the Studio's own)
     openLauncher();
   });
+  const ql = (m) => { try { fs.appendFileSync(path.join(require("os").tmpdir(), "quit.log"), Date.now() % 1e6 + " app " + m + "\n"); } catch {} };
+  app.on("before-quit", () => ql("before-quit wins=" + BrowserWindow.getAllWindows().length)); app.on("quit", () => ql("quit")); process.on("exit", () => ql("exit"));
+  app.on("will-quit", () => ql("will-quit server=" + (server && [server.pid, server.exitCode, server.signalCode])));
   app.on("before-quit", () => (quitting = true));
   app.on("window-all-closed", () => app.quit());
   // the server stops when this closes, or if this crashes (--quit-with-parent). Wait for it, so an update can replace its files
   app.on("will-quit", (e) => {
     if (server && server.exitCode === null && server.pid) {
       e.preventDefault();
-      const late = setTimeout(() => server.kill(), 4000);
+      const late = setTimeout(() => (ql("KILL"), server.kill()), 4000);
       server.once("exit", () => (clearTimeout(late), app.quit()));
       return void server.stdin.end();
     }

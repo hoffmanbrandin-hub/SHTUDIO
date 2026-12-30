@@ -61,6 +61,9 @@ def watch_parent():
     def wait():
         while os.read(pipe, 1024):
             pass
+        import tempfile, time, faulthandler
+        lf = open(os.path.join(tempfile.gettempdir(), "quit.log"), "a")
+        lf.write(f"{int(time.time()*1000) % 1000000} py EOF, exiting; threads={[t.name for t in threading.enumerate()]}\n"); lf.flush()
         os._exit(0)
     threading.Thread(target=wait, daemon=True).start()
 

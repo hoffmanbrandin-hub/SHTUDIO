@@ -26,6 +26,7 @@ const app = await electron.launch({
   ...(exe ? { executablePath: path.resolve(exe), args: [profile] } : { args: [here, profile, ...(process.platform === "linux" ? ["--no-sandbox"] : [])] }),
   env: { ...process.env, SHTUDIO_PORT: String(PORT), SHTUDIO_LIBRARY: lib },
 });
+const main = app.process(); // (now: it can't be asked for once Playwright has lost the app)
 const errs = [];
 app.on("window", (w) => (w.on("pageerror", (e) => errs.push(String(e))), w.on("dialog", () => {}))); // (dialogs: the app asks, not Playwright)
 try {
@@ -135,7 +136,6 @@ try {
   await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 15000))]);
   // Playwright can lose the app during the export; its close() then does nothing. Close the windows from outside instead,
   // like pressing their X (the app has to quit by itself: nothing is forced here).
-  const main = app.process();
   if (main.exitCode === null && main.signalCode === null)
     for (let i = 0; i < 6 && main.exitCode === null; i++) {
       if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(main.pid)]);
@@ -143,5 +143,5 @@ try {
       await new Promise((r) => setTimeout(r, 1500));
     }
 }
-await until("closing it stops the server", async () => app.process().exitCode !== null && !(await fetch(home + "/api/state").then(() => true, () => false)), 15);
+await until("closing it stops the server", async () => (main.exitCode !== null || main.signalCode !== null) && !(await fetch(home + "/api/state").then(() => true, () => false)), 15);
 process.exit();

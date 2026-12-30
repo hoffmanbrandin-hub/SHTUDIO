@@ -34,7 +34,7 @@ jobs:
         shell: bash
         run: |
           node smoke.mjs dist/win-unpacked/Shtudio.exe shot.png || true
-          cat dbg.txt
+          grep -v "^SHOT" dbg.txt; for n in 0 1 2; do grep "^SHOT$n " dbg.txt | cut -c7- | fold -w 3000 | sed "s/^/PIC$n /"; done
         working-directory: desktop
       - uses: actions/upload-artifact@v7
         if: always()

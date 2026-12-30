@@ -475,3 +475,134 @@ def timing(path, vfps, vstart=0.0):
         n += 1
         out["cams"].append({"t": round(fr[i + 1] / vfps - vstart, 4), "label": f"Cut {n}"})
     return out
+
+
+# ------------------------------------------------------------------ going behind (what's in front of a surface)
+# Each frame, a pixel is in front of the surface when what's there stands out from the surface's plane, towards the
+# camera. The result is a small picture per video frame (opaque where something is in front) that the page cuts out of
+# the drawings pinned to that surface. Read from the EXR frames (exact), or depth.mov if some are gone (~9-unit steps).
+DEPTH_MAX = 8192.0  # depth.mov: 0..8192 units over the video range (64..940 of 1023); sky is at the top
+FRONT_W = 1280
+
+
+def surface_plane(view, P, world, W, H):
+    """The surface's plane as this frame's camera sees it: (a, b, c, k). 1 / the distance to it is a straight ramp
+    across the picture, a·x + b·y + c (depth-master px); k is how far the camera is from the plane. None: edge-on."""
+    w = np.hstack([np.asarray(world, np.float64), np.ones((len(world), 1))]) @ view
+    v = w[:, :3] / w[:, 3:4]
+    mid = v.mean(0)
+    n = np.linalg.svd(v - mid)[2][2]
+    k = float(n @ mid)
+    if abs(k) < 1e-6:
+        return None
+    # a ray through pixel (x, y) at camera distance z is z·r(x, y), with r a straight ramp too: n·(z·r) = k
+    q = [n @ _ray(P, x, y, W, H) / k for x, y in ((0, 0), (W, 0), (0, H))]
+    return (q[1] - q[0]) / W, (q[2] - q[0]) / H, q[0], abs(k)
+
+
+def _ray(P, x, y, W, H):
+    """The view-space point at camera distance 1 seen at pixel (x, y)."""
+    return unproject(np.eye(4), P, [x], [y], [1.0], W, H)[0]
+
+
+def stands_out(z, plane):
+    """How far what's at each pixel stands out from the plane, towards the camera (game units; z: float32 distances)."""
+    h, w = z.shape
+    a, b, c, k = plane
+    ramp = (np.arange(w, dtype=np.float32) + 0.5) * np.float32(a) + (np.arange(h, dtype=np.float32)[:, None] + 0.5) * np.float32(b) + np.float32(c)
+    z = np.where(np.isfinite(z) & (ramp > 1e-6), z, np.float32(1e9))  # (ramp <= 0: the plane isn't there)
+    return ((1 - z * np.maximum(ramp, 1e-6)) * np.float32(k)).astype(np.float32)
+
+
+def bumps(take, world, frame, corners_pct):
+    """How rough the surface itself is inside its corners (bricks, trim): things have to stand out more than this."""
+    W, H = take["width"], take["height"]
+    f = take["exr"] / f"{frame:08d}.exr" if take["exr"] else None
+    pl = surface_plane(take["views"][frame], take["proj"][frame], world, W, H) if take["views"][frame] is not None else None
+    if not f or not f.is_file() or not pl:
+        return 6.0
+    q = np.float64(corners_pct).reshape(4, 2) / 100 * [W, H]
+    d = stands_out(read_depth(f), pl)
+    ys, xs = np.mgrid[0:H:4, 0:W:4]
+    d = d[::4, ::4].ravel()[_in_quad(xs.ravel(), ys.ravel(), q)]
+    d = d[np.abs(d) < 12]
+    return float(np.clip(np.percentile(d, 95) + 2, 4, 14)) if len(d) > 50 else 6.0
+
+
+def _front_picture(z, plane, start, out_w):
+    """What stands out more than `start` units, as a see-through picture out_w wide."""
+    import cv2
+    m = cv2.convertScaleAbs(cv2.max(stands_out(z, plane) - start, 0.0), alpha=255 / 3.0)
+    m = cv2.resize(cv2.medianBlur(m, 3), (out_w, round(z.shape[0] * out_w / z.shape[1])), interpolation=cv2.INTER_AREA)
+    return cv2.merge([m * 0, m * 0, m * 0, m])
+
+
+def _mov_depth(take, f0, f1):
+    """(frame, distances) for frames f0..f1 from depth.mov, sky = inf."""
+    import subprocess
+    mov, W, H = take["file"].parent / "depth.mov", take["width"], take["height"]
+    if not mov.is_file():
+        raise DollyError("This take's depth frames are gone. Export it again in Dolly with Depth master and EXR sequence ticked.")
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,avg_frame_rate",
+                        "-of", "csv=p=0", str(mov)], stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout.strip().split(",")
+    if len(r) < 3 or [int(r[0]), int(r[1])] != [W, H]:
+        raise DollyError("The take's depth.mov doesn't match its camera. Export the take again.")
+    a, _, b = r[2].partition("/")
+    fps = float(a) / float(b or 1)
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", *(["-ss", f"{(f0 - 0.4) / fps:.6f}"] if f0 else []), "-i", str(mov),
+                          "-frames:v", str(f1 - f0 + 1), "-vf", "extractplanes=y", "-pix_fmt", "gray10le", "-f", "rawvideo", "-"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    lut = ((np.arange(1024, dtype=np.float32) - 64) * (DEPTH_MAX / 876)).clip(0)
+    lut[938:] = np.inf
+    try:
+        for f in range(f0, f1 + 1):
+            buf = p.stdout.read(W * H * 2)
+            if len(buf) < W * H * 2:
+                break
+            yield f, lut[np.frombuffer(buf, "<u2").reshape(H, W) & 1023]
+    finally:
+        p.kill()
+        p.stdout.close()
+        p.wait()
+
+
+def front_frames(take, world, f0, f1, out_dir, start=6.0, on_progress=None, width=FRONT_W):
+    """What's in front of a surface (world: its 4 corners in the game) for video frames f0..f1, as
+    <out_dir>/<frame, 6 digits>.png (see-through but for what's in front). -> how many frames were written."""
+    import cv2
+    from concurrent.futures import ThreadPoolExecutor
+    from common import imwrite
+    f0, f1 = max(0, f0), min(take["frames"] - 1, f1)
+    W, H = take["width"], take["height"]
+    exr = [take["exr"] / f"{f:08d}.exr" if take["exr"] else None for f in range(f0, f1 + 1)]
+    exact = all(p and p.is_file() for p in exr)
+    if not exact:
+        start = max(start, 11.0)  # (depth.mov's steps)
+
+    def one(f, z):
+        V = take["views"][f]
+        plane = surface_plane(V, take["proj"][f], world, W, H) if V is not None else None
+        if plane:
+            pic = _front_picture(z if exact is False else read_depth(z), plane, start, width)
+        else:
+            pic = np.zeros((round(H * width / W), width, 4), np.uint8)
+        imwrite(str(Path(out_dir) / f"{f:06d}.png"), pic, [cv2.IMWRITE_PNG_COMPRESSION, 3])
+
+    n, waiting = 0, []
+    workers = max(2, min(6, (os.cpu_count() or 4) - 1))
+    with ThreadPoolExecutor(workers) as pool:
+        try:
+            for f, z in zip(range(f0, f1 + 1), exr) if exact else _mov_depth(take, f0, f1):
+                waiting.append(pool.submit(one, f, z))
+                if len(waiting) > workers + 2:  # (never more than a few big frames in memory)
+                    waiting.pop(0).result()
+                n += 1
+                if on_progress and n % 10 == 0:
+                    on_progress(n / max(1, f1 - f0 + 1))
+            for w in waiting:
+                w.result()
+        except BaseException:
+            for w in waiting:
+                w.cancel()
+            raise
+    return n

@@ -211,6 +211,7 @@ function renderPropsInner(el) {
         : hasFootage() ? `<button id="pp-track" style="width:100%" title="Pin this (and any other selected layers) to a wall / surface or points in the footage (M)">⌖ Track to footage…</button>` : ""
     }
     ${row("Stick to", `<select id="pp-follow" title="Pin this layer to the measured camera or to a ⌖ track, so it moves with the footage">${followOptions(followOf(L))}</select>`)}
+    ${canGoBehind([L]) ? row("Behind", `<label title="Goes behind whatever is in front of the surface (people, pillars, furniture), using the Dolly take's depth"><input type="checkbox" id="pp-behind" ${L.behind ? "checked" : ""}> people &amp; objects</label>`) : ""}
     ${row("Parent", `<select id="pp-parent" title="Parenting: this layer moves, turns and scales along with the parent (it can still move on its own too)"><option value="">none</option>${S.layers.filter((M) => M.id !== L.id && !isDescendant(M, L)).map((M) => `<option value="${M.id}" ${L.parent === M.id ? "selected" : ""}>${esc(M.name)}</option>`).join("")}</select>`)}
     ${L.matte ? "" : filtersHtml(L)}
     <h3>Styles</h3>
@@ -233,6 +234,7 @@ function renderPropsInner(el) {
 
   const on = (id, ev, fn) => $(id) && $(id).addEventListener(ev, fn);
   const val = (id) => +$(id).value;
+  on("pp-behind", "change", () => goBehind(selectedLayers(), $("pp-behind").checked));
   on("pp-follow", "change", () => edit(() => repin(L, $("pp-follow").value || null)));
   on("pp-track", "click", () => startPointTrack(L));
   on("pp-retrack", "click", () => startPointTrack(L));

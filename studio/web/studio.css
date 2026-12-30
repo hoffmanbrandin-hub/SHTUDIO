@@ -2309,3 +2309,4 @@ body.popwin > .win {
 .startw kbd { border: 1px solid #ffffff33; border-radius: 3px; padding: 0 4px; font-size: 11px; }
 .tpsrc { white-space: nowrap; color: #f0b64a; }
 .tpsrc.exact { color: #5fd694; }
+#selbar button.on { background: var(--accbtn); color: #fff; }

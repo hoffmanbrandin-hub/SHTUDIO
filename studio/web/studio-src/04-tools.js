@@ -514,6 +514,7 @@ function addLayer(type, name, fields) {
     // drawn while "Stick to" is a surface: it's pinned as it looks on this frame (without follow_ref it used the
     // tracker's own frame, so a drawing made anywhere else jumped)
     if (L.follow && isSurface(L.follow) && L.follow_ref == null) L.follow_ref = snap(T);
+    if (L.follow && trackById(L.follow)?.front && layersOn(trackById(L.follow)).some((M) => M.behind)) L.behind = true; // (like the rest on that surface)
     S.layers.push(L);
     select(L.id);
   });

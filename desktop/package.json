@@ -1,7 +1,7 @@
 {
   "name": "shtudio",
   "productName": "Shtudio",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Draw and animate over your clips",
   "author": "hoffmvn",
   "private": true,

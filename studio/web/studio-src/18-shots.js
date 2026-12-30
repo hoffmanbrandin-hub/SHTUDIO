@@ -172,8 +172,8 @@ $("hr-go").onclick = () => {
 
 // What's new: shown once after an update (not to automated test browsers)
 try {
-  if (!navigator.webdriver && store.get("vg-whatsnew") !== "2026-12-30") {
-    store.set("vg-whatsnew", "2026-12-30");
+  if (!navigator.webdriver && store.get("vg-whatsnew") !== "2026-12-30b") {
+    store.set("vg-whatsnew", "2026-12-30b");
     if (store.get("vg-start")) setTimeout(() => $("whatsnew").showModal(), 900); // (the first time, Start here opens instead)
   }
 } catch {}

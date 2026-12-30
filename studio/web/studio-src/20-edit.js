@@ -42,7 +42,7 @@ async function pasteLayers() {
     if (L.parent) L.parent = ids.get(L.parent) || (delete L.parent_m, undefined);
     if (!L.parent) delete L.parent;
     const f = L.follow;
-    if (f && f !== "camera" && !trackById(f)) (lost.push(L.name), delete L.follow, delete L.follow_ref, delete L.follow_quad); // (that tracker is in the other shot)
+    if (f && f !== "camera" && !trackById(f)) (lost.push(L.name), delete L.follow, delete L.follow_ref, delete L.follow_quad, delete L.behind); // (that tracker is in the other shot)
     shiftTime(L, d);
     if (L.follow_ref != null) L.follow_ref = snap(L.follow_ref + d);
     return L;

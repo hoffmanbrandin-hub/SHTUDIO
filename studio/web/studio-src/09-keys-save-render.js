@@ -155,6 +155,8 @@ async function assetsReady(t = null) {
       want(L.src);
       if (L.seq && t !== null) want(seqSrc(L, seqIndex(L, t))); // this frame's GIF / clip frame
     }
+    const k = t !== null && frontOf(L), front = k && frontSrc(k, t); // (what it goes behind on this frame)
+    if (front) want(front);
     if (L.type === "text") fontFamily(L.font || "Montserrat-ExtraBold.ttf");
   }
   await Promise.all([...waits, ...fontLoads.values()]);
@@ -227,7 +229,7 @@ async function renderInPage(kind, label, extra = {}) {
   const batch = Math.max(1, Math.min(8, Math.floor(48e6 / size))); // ~48 MB per request
   const bufs = [new Uint8Array(size * batch), new Uint8Array(size * batch)];
   const i0 = Math.round(r.t0 * fps()), clock = performance.now();
-  const hasSeq = S.layers.some((L) => L.seq);
+  const hasSeq = S.layers.some((L) => L.seq || frontOf(L));
   let k = 0, which = 0, inflight = null, prev = null;
   const send = (bytes) =>
     fetch(`/api/frames?sid=${r.sid}`, { method: "POST", body: bytes })

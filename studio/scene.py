@@ -325,6 +325,10 @@ def _clean_tracks(tracks):
             q = k.get("quality")
             if isinstance(q, list):
                 c["quality"] = _rounded(q[:30 * 60 * 10], 0, 1, 3) or [round(_num(v, 0, 1), 3) for v in q[:30 * 60 * 10]]
+            fr = _dict(k.get("front"))  # what's in front of it, frame by frame (see behind_job)
+            if re.fullmatch(r"scene_assets/behind-[0-9a-f]{12}", str(fr.get("dir") or "")):
+                a = int(_num(fr.get("from"), 0, 1e6))
+                c["front"] = {"dir": fr["dir"], "from": a, "to": int(_num(fr.get("to"), a, 1e6, a)), "fps": _num(fr.get("fps"), 1, 480, 60)}
         pts = k.get("points")
         if isinstance(pts, list) and 1 <= len(pts) <= 2 and c.get("mode") != "surface":  # anchor points (a layer's own track): where, and when
             c["points"] = [_nums(p, 2, [50, 50], -50, 150) for p in pts]
@@ -689,6 +693,8 @@ def clean(scene, grab_dir):
                 c["loopfx"]["seed"] = str(lp["seed"])[:40]
         if L.get("follow_ref") is not None:  # the moment it was pinned to a surface tracker (it looks as it did then)
             c["follow_ref"] = round(_num(L["follow_ref"], 0, 600), 4)
+        if L.get("behind") is True:  # goes behind whatever is in front of the surface it's pinned to
+            c["behind"] = True
         q = L.get("follow_quad")  # pinned at a moment that's now in another shot: where the surface's corners were then
         if isinstance(q, list) and len(q) == 8 and all(isinstance(v, (int, float)) for v in q):
             c["follow_quad"] = [round(_num(v, -1e6, 1e6), 4) for v in q]
@@ -1123,6 +1129,46 @@ def track_job(grab_dir, scene, track_id, on_progress=None):
         _write(d / f"{track_id}.json", {**res, "points": tr["points"], "start": tr["start"], "end": tr["end"]})
         return len(res["motion"]["x_pct"])
     raise ValueError("Old area trackers can't track again: make a new one with the Track tool (M).")
+
+
+def behind_job(grab_dir, scene, track_id, on_progress=None):
+    """What passes in front of a surface, from the linked Dolly take's depth: one small see-through picture per video
+    frame in scene_assets/behind-<id>/, named by the video's own frame numbers (so splits and trims keep working).
+    The same surface over the same frames is only made once. -> the tracker's "front" {dir, from, to, fps}."""
+    import dolly
+    tr = next((k for k in scene.get("tracks") or [] if k["id"] == track_id and k.get("mode") == "surface"), None)
+    if not tr:
+        raise ValueError("That surface isn't in the scene any more.")
+    if not scene.get("dolly"):
+        raise ValueError("Going behind things needs the take's depth: link the Dolly take first (File ▸ Link a Dolly take).")
+    grab_dir = Path(grab_dir)
+    take = dolly.load(scene["dolly"]["dir"])
+    meta = _read(grab_dir / "grab.json") or {}
+    vfps, vstart = float(meta.get("fps") or scene["fps"]), float(meta.get("start") or 0)
+    frame = lambda t: min(take["frames"] - 1, max(0, int(round((vstart + t) * vfps))))  # noqa: E731
+    ref, a, b = frame(tr["ref"]), frame(tr["start"]), frame(tr["end"])
+    W, H = take["width"], take["height"]
+    # where it is in the game: as last placed, if that's still where its corners are now; else worked out again
+    world = _dict(_dict(_read(grab_dir / "tracks" / f"{_safe_id(track_id)}.json")).get("dolly")).get("world")
+    if world and take["views"][ref] is not None:
+        px, front = dolly.project(take["views"][ref], take["proj"][ref], world, W, H)
+        if not all(front) or abs(px / [W, H] * 100 - tr["corners"]).max() > 0.5:
+            world = None
+    if not world:
+        world = dolly.place_surface(take, tr["corners"], 0, lambda i: ref, 1)["dolly"]["world"]
+    start = round(dolly.bumps(take, world, ref, tr["corners"]), 1)
+    key = json.dumps([str(scene["dolly"]["dir"]), [[round(v, 1) for v in p] for p in world], a, b, start, 1])
+    d = grab_dir / "scene_assets" / f"behind-{hashlib.sha1(key.encode()).hexdigest()[:12]}"
+    if not (d / "done").is_file():
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True)
+        try:
+            b = a + dolly.front_frames(take, world, a, b, d, start, on_progress) - 1
+            (d / "done").write_text(str(b), encoding="utf-8")
+        except BaseException:  # (stopped, or the drive is full: nothing half-made left)
+            shutil.rmtree(d, ignore_errors=True)
+            raise
+    return {"dir": f"scene_assets/{d.name}", "from": a, "to": int((d / "done").read_text(encoding="utf-8")), "fps": vfps}
 
 
 # ---------------------------------------------------------------- your own styles (shared by every scene)

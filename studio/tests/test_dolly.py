@@ -327,3 +327,127 @@ def test_import_a_takes_folder(server, tmp_path):
     for bad in (str(tmp_path / "empty"), str(tmp_path / "gone"), "", "relative", None):
         code, r = post(server, "/api/import_folder", {"path": bad})
         assert code == 400 and r["error"], bad
+
+
+HERO = (slice(74, 146), slice(154, 171))  # the hero in _depth, a few pixels in
+
+
+def _whole_take(tmp_path):
+    """The synthetic take with every depth frame and its video, as Dolly exports it."""
+    import subprocess
+    take = _take(tmp_path)
+    for i in range(N):
+        _write_exr(take / "depth" / "exr" / f"{i:08d}.exr", _depth(i))
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=gray:s={W}x{H}:r={FPS:g}:d={N / FPS}", "-frames:v", str(N),
+                    "-pix_fmt", "yuv420p", str(take / "Shot.mp4")], check=True)
+    return take
+
+
+def test_front_pictures_show_only_what_is_in_front(tmp_path):
+    """The hero in front of the wall is in the picture on every frame, the wall itself never is, also when a depth
+    frame is gone and depth.mov is read instead."""
+    import cv2
+    import subprocess
+    take = _whole_take(tmp_path)
+    T = dolly.load(take)
+    world = dolly.place_surface(T, _truth(40), 40, lambda i: i, N)["dolly"]["world"]
+    start = dolly.bumps(T, world, 40, _truth(40))
+    assert start == 4  # (a perfectly flat wall)
+
+    def check(out):
+        for i in range(0, N, 11):
+            m = cv2.imread(str(out / f"{i:06d}.png"), -1)[..., 3]
+            m = cv2.resize(m, (W, H), interpolation=cv2.INTER_AREA)
+            assert m[HERO].min() > 250, i
+            m[66:154, 146:179] = 0
+            assert m.max() == 0, i  # the wall, all the way out
+    out = tmp_path / "a"
+    out.mkdir()
+    assert dolly.front_frames(T, world, 0, N - 1, out, start) == N
+    check(out)
+    # depth.mov: the same distances, in the coarser steps of a 10-bit video
+    code = b"".join(np.where(np.isfinite(z := _depth(i)), 64 + z * 876 / 8192, 940).round().astype("<u2").tobytes()
+                    + np.full((2, H, W), 512, "<u2").tobytes() for i in range(N))
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "yuv444p10le", "-s", f"{W}x{H}", "-r", f"{FPS:g}", "-i", "-",
+                    "-c:v", "prores_ks", "-profile:v", "4444", str(take / "depth" / "depth.mov")], input=code, check=True)
+    (take / "depth" / "exr" / "00000050.exr").unlink()
+    out = tmp_path / "b"
+    out.mkdir()
+    assert dolly.front_frames(T, world, 11, N - 1, out, start) == N - 11  # (starts part-way in, on the right frame)
+    m = cv2.imread(str(out / "000011.png"), -1)[..., 3]
+    assert cv2.resize(m, (W, H), interpolation=cv2.INTER_AREA)[HERO].min() > 200
+
+
+def test_drawings_go_behind_the_hero(server, tmp_path):
+    """Behind on the bar over a drawing that's stuck to a wall: it's cut out where the hero stands, in the preview and
+    after a split; off brings it back; new drawings on that wall go behind too; Undo works."""
+    import asyncio
+    from conftest import post
+    pytest.importorskip("playwright.async_api")
+    from playwright.async_api import async_playwright
+    take = _whole_take(tmp_path)
+    _, r = post(server, "/api/import_folder", {"path": str(take)})
+    gdir = tmp_path / "lib" / r["folder"] / "grabs"
+    base = {"folder": r["folder"], "grab": r["grab"]}
+    _, s = post(server, "/api/scene", {**base, "action": "load"})
+    sc = s["scene"]
+    T = dolly.load(take)
+    res = dolly.place_surface(T, _truth(0), 0, lambda i: i, N)
+    line = {"id": "ln", "name": "ln", "type": "stroke", "color": "#00ff00", "width_pct": 12, "follow": "w", "follow_ref": 0, "keys": {}, "rest": {},
+            "points": [[2, 62, None, None], [98, 62, None, None]], "draw": {"start": 0, "end": 0, "ease": "out", "mode": "draw"}, "crisp": True}
+    sc["layers"] = [line]
+    sc["tracks"] = [{"id": "w", "name": "Wall", "mode": "surface", "start": 0, "end": (N - 1) / FPS, "ref": 0, "corners": [list(p) for p in _truth(0)],
+                     "plane": res["corners"], "quality": res["quality"], "box": [0, 0, 9, 9]}]
+    code, _ = post(server, "/api/scene", {**base, "action": "save", "scene": sc})
+    assert code == 200
+
+    async def main():
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            pg = await b.new_page(viewport={"width": 1600, "height": 1000})
+            errs = []
+            pg.on("pageerror", lambda e: errs.append(str(e)))
+            pg.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
+
+            async def green(grab, t):  # is the line there: [on the hero, on the wall beside]
+                await pg.keyboard.press("Escape")
+                await pg.evaluate(f"window.studioTest.seek({t})")
+                await pg.wait_for_timeout(500)
+                import base64, cv2  # noqa: E401
+                shot = cv2.imdecode(np.frombuffer(base64.b64decode(base64.b64encode(await pg.screenshot())), np.uint8), 1)
+                out = []
+                for x in (50.8, 38):
+                    X, Y = await pg.evaluate(f"window.studioTest.toScreen({x}, 62)")
+                    px = shot[int(Y), int(X)].astype(int)
+                    out.append(bool(px[1] > px[2] + 60 and px[1] > px[0] + 60))
+                return out
+
+            async def go(grab):
+                await pg.goto(f"{server}/static/studio.html?folder={r['folder']}&grab={grab}".replace(" ", "%20"))
+                await pg.wait_for_function("window.studioTest && window.studioTest.ready()")
+            await go(r["grab"])
+            assert await green(0, 1) == [True, True]
+            await pg.keyboard.press("v")
+            await pg.keyboard.press("Control+a")
+            await pg.click("#sb-behind")
+            await pg.wait_for_function("document.getElementById('toast').textContent.includes('now go behind')", timeout=60000)
+            for t in (0, 1, 2.5):
+                assert await green(0, t) == [False, True], t
+            await pg.keyboard.press("Control+a")
+            await pg.click("#sb-behind")  # off: in front again (at once), and Undo puts it back
+            assert await green(0, 1) == [True, True]
+            await pg.keyboard.press("Control+z")
+            assert await green(0, 1) == [False, True]
+            now = await pg.evaluate("window.studioTest.scene()")
+            code, sp = post(server, "/api/scene", {**base, "action": "shot_split", "at": [1.5], "scene": now})
+            assert code == 200, sp
+            await go(sp["made"][0])
+            assert await green(0, 0.5) == [False, True]
+            assert not errs, errs
+            await b.close()
+
+    asyncio.run(main())
+    front = scene.load(gdir / r["grab"])["tracks"][0]["front"]
+    assert (front["from"], front["to"], front["fps"]) == (0, N - 1, FPS)
+    with pytest.raises(ValueError, match="link the Dolly take"):
+        scene.behind_job(gdir / r["grab"], {**scene.load(gdir / r["grab"]), "dolly": None}, "w")

@@ -82,6 +82,11 @@ const MENUS = [
   ["Effects", [
     ["Layer effects…", "", () => openFxWin()],
     ["Spotlight (darken around a spot)", "", () => addSpotlight()],
+    ["Go behind people & objects", "", null, { chk: () => selectedLayers().length > 0 && selectedLayers().every((L) => L.behind), when: () => hasFootage(), run: () => {
+      const Ls = selectedLayers();
+      if (!canGoBehind(Ls)) return toast("Select drawings that are stuck to a surface first: put a surface on a wall or floor (M), then set <b>Stick to</b> on the drawing.", 7000);
+      goBehind(Ls, !Ls.every((L) => L.behind));
+    } }],
     ["Heroes from Dolly (outline, glow, in front)…", "", () => openHeroes()],
     "-",
     ["Browse effects, callouts & icons", "", () => wins.get("fx").show()],
@@ -222,18 +227,21 @@ document.addEventListener("click", async (e) => {
     const j = r.error ? r : await jobEnd(r.job);
     const res = j.error ? j : await post("/api/scene", { action: "track_result", track: id });
     if (res.error) err ||= res.error;
-    else if (trackById(id)) edit(() => Object.assign(trackById(id), { plane: res.plane, quality: res.quality, anchors: {} })), clearPlaneCache(trackById(id)), ok++;
+    else if (trackById(id)) edit(() => Object.assign(trackById(id), { plane: res.plane, quality: res.quality, anchors: {}, front: undefined })), clearPlaneCache(trackById(id)), ok++;
   }
   refreshAll();
+  const again = list.filter((id) => trackById(id) && layersOn(trackById(id)).some((L) => L.behind));
+  if (again.length && !err) return makeFront(again);
   toast(err ? `⚠ ${ok} of ${list.length} placed. ${esc(err)}` : `🎥 ${ok} surface${ok === 1 ? "" : "s"} on the Dolly camera ✓ No slips left.`, err ? 0 : 6000);
 });
-async function jobEnd(id) {
+async function jobEnd(id, tick) {
   for (;;) {
     await new Promise((r) => setTimeout(r, 300));
     const st = await (await fetch("/api/state").catch(() => null))?.json().catch(() => null);
     const j = st?.jobs.find((x) => x.id === id);
     if (st && !j) return { error: "That was cut off. Try again." };
     if (j && j.status !== "downloading") return j;
+    if (j) tick?.(j);
   }
 }
 // File ▸ Start over: an empty scene on the same footage (keeps the sound; Ctrl+Z or Versions bring it all back)

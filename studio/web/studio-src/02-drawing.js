@@ -68,7 +68,7 @@ function getImg(src) {
     if (imgCache.size > 500)
       for (const k of imgCache.keys()) {
         if (imgCache.size <= 400) break;
-        if (/\/\d{4}\.(png|jpg)$/.test(k) && !/\/0001\./.test(k)) imgCache.delete(k);
+        if (/\/\d{4,6}\.(png|jpg)$/.test(k) && !/\/0001\./.test(k)) imgCache.delete(k);
       }
     im = new Image();
     im.onload = () => draw();
@@ -922,6 +922,40 @@ function drawLayer(L, t) {
   drawLayerNow(L, t);
 }
 function drawLayerNow(L, t) {
+  const front = L.behind && ghostA === 1 && frontPicture(L, t);
+  if (front) return drawBehind(L, t, front);
+  drawLayerWhole(L, t);
+}
+// ---- Going behind (L.behind, on a surface placed with a Dolly take): what's in front of the surface on this video
+// frame is cut out of the layer, whatever kind it is and with all its effects. The pictures are made by the app from the
+// take's depth (scene.behind_job) and named by the video's frame numbers.
+const frontSrc = (k, t, ahead = 0) => {
+  const f = Math.round((video.start + footT(t)) * k.front.fps) + ahead;
+  return f >= k.front.from && f <= k.front.to ? `${k.front.dir}/${String(f).padStart(6, "0")}.png` : null;
+};
+const frontOf = (L) => (L.behind && video && trackById(followOf(L))?.front ? trackById(followOf(L)) : null);
+const frontLast = new Map(); // tracker id -> last picture shown (while the next one loads)
+function frontPicture(L, t) {
+  const k = frontOf(L), src = k && frontSrc(k, t);
+  if (!src) return null;
+  if (!inFreeze(t)) for (let i = 1; i <= (playing ? 10 : 2); i++) { const s = frontSrc(k, t, i); if (s) getImg(s); }
+  const im = getImg(src);
+  if (im) frontLast.set(k.id, im);
+  return im || frontLast.get(k.id) || null;
+}
+function drawBehind(L, t, front) {
+  const sh = onSheet("behind", () => drawLayerWhole(L, t));
+  const main = ctx;
+  ctx = sh.getContext("2d"); // (still in the scene's own view: the picture covers the whole frame, like the footage)
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(front, 0, 0, S.width, S.height);
+  ctx.restore();
+  ctx = main;
+  blitSheet(sh);
+}
+function drawLayerWhole(L, t) {
   if (L.spot && L.type === "stroke") return drawSpot(L, t);
   if (L.clip && ghostA === 1 && !L.matte) {
     const base = clipBase(L);

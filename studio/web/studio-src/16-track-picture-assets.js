@@ -285,6 +285,7 @@ function runTracker() {
         k._repin = layersOn(k).map((L) => L.id);
         layersOn(k).forEach((L) => repin(L, null));
         Object.assign(k, { corners: P.pts.map(pct), ref: snap(footT(T)), anchors: {} });
+        delete k.front; // (made again for its new place)
       }
       clearPlaneCache(k);
     } else if (k.mode === "surface") {
@@ -327,11 +328,34 @@ function runTracker() {
       });
       if (r.paths) trackPaths.set(id, r.paths);
       if (trackPick && trackPick.editing === id) (trackPick.pts = trackerPtsAt(trackById(id), T)), syncTrackBar();
+      if (onDolly && layersOn(trackById(id)).some((L) => L.behind)) return setTimeout(() => makeFront([id])), "🎥 Placed ✓";
       if (onDolly) return `🎥 ${esc(trackById(id).name)} is on the Dolly camera ✓ (exact every frame). Drag a corner and Re-place to move it.`;
       return `⌖ Tracked ✓ ${trackById(id).name}${weakSpots(r)}. Scrub to check; drag a corner where it slips and Re-track with this fix.`;
     },
     { track: id },
   );
+}
+// Behind: drawings on a surface go behind whatever passes in front of it (people, pillars, furniture)
+const canGoBehind = (Ls) => !!video && Ls.length > 0 && Ls.every((L) => followOf(L) && isSurface(followOf(L)));
+function goBehind(Ls, on) {
+  Ls = Ls.filter((L) => isSurface(followOf(L)));
+  if (on && !S.dolly) return toast("Going behind things needs the take's depth map. Link the Dolly take first (File ▸ Link a Dolly take).", 6000), refreshAll();
+  edit(() => Ls.forEach((L) => (on ? (L.behind = true) : delete L.behind)));
+  if (on) makeFront([...new Set(Ls.map(followOf))].filter((id) => !trackById(id).front));
+}
+async function makeFront(ids) {
+  for (const id of ids) {
+    const busy = `🎥 Finding what's in front of ${esc(trackById(id)?.name || "it")}…`;
+    toast(busy, 0);
+    const r = await post("/api/scene", { action: "behind", scene: S, track: id });
+    const j = r.error ? r : await jobEnd(r.job, (j) => toast(`${busy} ${j.percent || 0}% <a href="#" class="stopjob" data-job="${esc(r.job)}">Stop</a>`, 0));
+    if (j.error) {
+      edit(() => S.layers.forEach((L) => followOf(L) === id && !trackById(id)?.front && delete L.behind)); // (not on after all)
+      return toast(j.error === "Stopped." ? "Stopped: the drawings stay in front." : "⚠ " + esc(j.error), j.error === "Stopped." ? 4000 : 0);
+    }
+    if (trackById(id)) edit(() => (trackById(id).front = j.result));
+  }
+  if (ids.length) toast("🎥 Done ✓ These drawings now go behind whatever is in front of the surface.", 5000);
 }
 function weakSpots(r) {
   const q = r.quality || [];

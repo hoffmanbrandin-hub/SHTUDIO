@@ -923,6 +923,23 @@ class Handler(BaseHTTPRequestHandler):
                     if not run:
                         return self._json({"error": "Busy with this scene: wait for it to finish."}, 409)
                     return self._json({"job": background_job(f"Studio track {gdir.name}", run)})
+                if action == "behind":  # what passes in front of a surface (drawings on it go behind that)
+                    sc = scene.clean(data.get("scene"), gdir)
+                    tid = str(data.get("track") or "")
+
+                    def fn(job):
+                        job.update(stage="reading the depth", percent=0)
+
+                        def prog(f):
+                            if job.get("cancel"):
+                                raise RuntimeError("Stopped.")
+                            job.update(percent=int(f * 100))
+                        job["result"] = scene.behind_job(gdir, sc, tid, prog)
+                        return "done"
+                    run = one_at_a_time(str(gdir), fn)
+                    if not run:
+                        return self._json({"error": "Busy with this scene: wait for it to finish."}, 409)
+                    return self._json({"job": background_job(f"Studio behind {gdir.name}", run)})
                 if action == "hero_layer":  # a Dolly take's heroes as an outline / glow / in-front layer
                     sc = scene.clean(data.get("scene"), gdir)
                     if not sc.get("dolly"):

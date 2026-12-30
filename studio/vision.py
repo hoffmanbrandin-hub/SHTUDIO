@@ -1017,6 +1017,24 @@ def _track_surface(head, it, corners_pct, ref, anchors, on_progress, n_frames):
             elif b < len(pts):
                 pts[k] = pts[b]
         i = j
+    # a stray frame or three between strong matches (just after a whip, mostly): where the guess jumps off the straight
+    # path between them, the path is the better answer (they stay marked unsure)
+    qs = [q for _, q, _ in res]
+    i = 1
+    while i < len(pts):
+        if qs[i] >= 0.5 or qs[i - 1] < 0.85:
+            i += 1
+            continue
+        j = i
+        while j < len(pts) and qs[j] < 0.5:
+            j += 1
+        if j < len(pts) and j - i <= 3 and qs[j] >= 0.85 and not any(f in anchors or f == ref for f in range(i, j)):
+            for k in range(i, j):
+                t = (k - i + 1) / (j - i + 1)
+                path = pts[i - 1] * (1 - t) + pts[j] * t
+                if np.abs(pts[k] - path).max() > 3:
+                    pts[k] = path
+        i = j + 1
     # a whisper of smoothing against sub-pixel jitter, only within runs of good frames (so a jump back on target
     # after a loss isn't smeared into its neighbours); the reference / corrected frames stay exact
     fixed = {ref, *anchors}

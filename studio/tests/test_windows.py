@@ -239,7 +239,7 @@ def test_windows(server, tmp_path):
             assert await pp.evaluate("document.getElementById('ex-dest').value.length > 0")
             assert await pp.locator("#ex-formats input").count() > 0
             async with pp.expect_event("close"):
-                await pp.click("#ex-cancel")
+                await pp.locator("#ex-cancel").evaluate("(b) => setTimeout(() => b.click())")
             assert (await wins())["export"] == "hidden"
 
             # Layer effects and Shots: pop out, tick an effect there, close with the window's own ✕
@@ -249,7 +249,7 @@ def test_windows(server, tmp_path):
             await pp.locator("[data-fxtype]").first.check()
             assert len((await ev("window.studioTest.layers()"))[0].get("filters") or []) == 1
             async with pp.expect_event("close"):
-                await pp.locator('[data-wa="close"]').click()
+                await pp.locator('[data-wa="close"]').evaluate("(b) => setTimeout(() => b.click())")
             assert (await wins())["effects"] == "hidden"
             await pg.keyboard.press("F8")
             await pg.wait_for_function("document.getElementById('sh-name').value.length > 0")

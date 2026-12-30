@@ -137,7 +137,7 @@ def make(out, secs=10.0, fps=60, size=(1920, 1080), style="handheld", hero=True,
     # blur: how many px the frame is smeared sideways (0 = sharp) - so tests know which frames are covered / smeared
     truth = {"fps": fps, "width": W, "height": H, "style": style, "poster": [], "hero": [], "blur": []}
     ff = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps),
-                           "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(int(crf)),
+                           "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-threads", "3", "-crf", str(int(crf)),
                            # odd sizes (1279x719) can't be 4:2:0, so those keep full colour
                            "-pix_fmt", "yuv420p" if W % 2 == 0 and H % 2 == 0 else "yuv444p", str(out)],
                           stdin=subprocess.PIPE)

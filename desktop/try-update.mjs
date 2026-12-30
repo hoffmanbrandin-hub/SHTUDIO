@@ -41,7 +41,7 @@ try {
   console.log("ok    the button says:", await page.textContent("#upd"));
   await page.evaluate(() => document.getElementById("startdlg").close());
   await page.click("#upd").catch(() => {});
-  // the installer's progress window: seen while it works, and photographed (small, into the log: "SHOT <base64 jpg>")
+  // the installer's progress window: seen while it works, and photographed (into the log: "SHOT <base64 jpg>" lines)
   let seen = "";
   const look = () => {
     const r = spawnSync("powershell", ["-NoProfile", "-c", `$w = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -match 'setup|installer|shtudio' -and $_.Path -ne '${exe}' };
@@ -56,7 +56,7 @@ try {
   await until("a progress window shows while it updates", () => look() && seen, 60);
   await wait(2500);
   look();
-  await new Promise((r) => process.stdout.write("SHOT " + fs.readFileSync("update-window.jpg").toString("base64") + "\n", r)); // (all of it, before going on)
+  for (const part of fs.readFileSync("update-window.jpg").toString("base64").match(/.{1,3000}/g)) console.log("SHOT " + part); // (short lines: the log cuts a huge one off, and all after it)
   const ver = () => spawnSync("powershell", ["-NoProfile", "-c", `(Get-Item '${exe}').VersionInfo.ProductVersion`], { encoding: "utf-8" }).stdout.trim();
   await until("the newer version is installed", () => ver().startsWith(next) && ver(), 180);
   await until("and opened again by itself, with its server", async () => (await fetch("http://127.0.0.1:8766/api/state")).ok, 90);

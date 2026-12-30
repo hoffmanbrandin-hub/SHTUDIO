@@ -215,17 +215,74 @@ const snap = (t) => Math.round(t * fps()) / fps(); // keep times on whole frames
 // Layers live in scene time; footage and trackers live in footage time: footT() turns one into the other.
 const freezeList = () => S.freezes || [];
 let selFreeze = null; // the clicked freeze frame's `at` (Delete removes it)
+// ---- Speed (27): S.retime = { splits: [footage s], speeds: [x], eases: ["hold" | "ramp"], rate } plays each section of
+// the footage faster or slower. Scene time -> (freezes) -> retimed time -> (speed) -> footage time. Same sums as
+// scene.py's _retime_segs / retimed / raw_t: pieces [a, b, qa, qb, Ra], q = 1/speed going straight from qa to qb.
+const RAMP_MAX = 0.5;
+let rtSegCache = { key: null, segs: null };
+function retimeSegs(rt = S.retime) {
+  if (!rt) return null;
+  const key = JSON.stringify(rt);
+  if (rtSegCache.key === key) return rtSegCache.segs;
+  const sp = rt.splits, q = rt.speeds.map((v) => 1 / v), segs = [];
+  let cur = 0;
+  sp.forEach((s, j) => {
+    const prev = s - (j ? sp[j - 1] : 0), nxt = j + 1 < sp.length ? sp[j + 1] - s : 1e9;
+    const w = rt.eases[j] === "ramp" ? Math.min(RAMP_MAX, 0.25 * prev, 0.25 * nxt) : 0;
+    if (s - w > cur) segs.push([cur, s - w, q[j], q[j]]);
+    if (w > 0) segs.push([s - w, s + w, q[j], q[j + 1]]);
+    cur = s + w;
+  });
+  segs.push([cur, Infinity, q.at(-1), q.at(-1)]);
+  let r = 0;
+  for (const g of segs) (g.push(r), g[1] < Infinity && (r += ((g[1] - g[0]) * (g[2] + g[3])) / 2));
+  rtSegCache = { key, segs };
+  return segs;
+}
+// footage seconds -> retimed seconds, and back
+function retimedT(f, rt = S.retime) {
+  const segs = retimeSegs(rt);
+  if (!segs) return f;
+  if (f <= 0) return f * segs[0][2];
+  for (const [a, b, qa, qb, ra] of segs)
+    if (f <= b) {
+      const d = f - a;
+      return ra + qa * d + (b < Infinity && b > a ? ((qb - qa) * d * d) / (2 * (b - a)) : 0);
+    }
+  return f;
+}
+function rawT(r, rt = S.retime) {
+  const segs = retimeSegs(rt);
+  if (!segs) return r;
+  if (r <= 0) return r / segs[0][2];
+  for (const [a, b, qa, qb, ra] of segs) {
+    const rb = b < Infinity ? ra + ((b - a) * (qa + qb)) / 2 : Infinity;
+    if (r <= rb) {
+      const c = r - ra, A = b < Infinity && b > a ? (qb - qa) / (2 * (b - a)) : 0;
+      return a + (2 * c) / (qa + Math.sqrt(Math.max(0, qa * qa + 4 * A * c)));
+    }
+  }
+  return r;
+}
+// how fast the footage plays at footage second f (1 = as recorded)
+function speedAtFoot(f) {
+  const segs = retimeSegs();
+  if (!segs) return 1;
+  for (const [a, b, qa, qb] of segs) if (f <= b) return 1 / (b < Infinity && b > a ? qa + ((qb - qa) * (Math.max(f, a) - a)) / (b - a) : qa);
+  return 1;
+}
 function footT(t) {
   let off = 0;
   for (const f of freezeList()) {
     if (t <= f.at) break;
-    if (t < f.at + f.dur) return f.at - off; // inside a freeze: the held frame
+    if (t < f.at + f.dur) return rawT(f.at - off); // inside a freeze: the held frame
     off += f.dur;
   }
-  return t - off;
+  return rawT(t - off);
 }
 // the first scene moment showing footage time ft (for jumping to a tracker's frame)
 function sceneT(ft) {
+  ft = retimedT(ft);
   let off = 0;
   for (const f of freezeList()) {
     if (f.at - off >= ft - 1e-9) break; // this freeze holds a later footage moment (or exactly this one: it starts here)

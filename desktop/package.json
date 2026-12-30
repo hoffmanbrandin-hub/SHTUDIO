@@ -1,7 +1,7 @@
 {
   "name": "shtudio",
   "productName": "Shtudio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Draw and animate over your clips",
   "author": "hoffmvn",
   "private": true,
@@ -18,10 +18,26 @@
   },
   "build": {
     "appId": "com.hoffmvn.shtudio",
-    "files": ["main.js", "preload.js", "prompt.html", "loading.html", "icon.png"],
-    "extraResources": [{ "from": "runtime", "to": "runtime" }],
-    "electronLanguages": ["en-US"],
-    "win": { "icon": "icon.png", "target": "nsis" },
+    "files": [
+      "main.js",
+      "preload.js",
+      "prompt.html",
+      "loading.html",
+      "icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "runtime",
+        "to": "runtime"
+      }
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "icon": "icon.png",
+      "target": "nsis"
+    },
     "nsis": {
       "oneClick": true,
       "perMachine": false,

@@ -90,7 +90,7 @@ class Session:
         self.grab_dir = Path(grab_dir)
         self.W, self.H, self.fps = sc["width"], sc["height"], sc["fps"]
         self.outputs, self.t0, self.layer_ids, self.after = outputs, t0, layer_ids, after
-        self.freezes = {"freezes": sc.get("freezes") or []}
+        self.freezes = {"freezes": sc.get("freezes") or [], "retime": sc.get("retime")}  # (and the Speed remap)
         self.composite = self.footage = None
         self.sinks = {}
         self.i0 = int(round(t0 * self.fps))

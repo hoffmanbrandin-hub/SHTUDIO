@@ -496,20 +496,117 @@ def _clean_freezes(fz):
     return out
 
 
+# ---- Speed (time remap): S.retime = {"splits": [footage s], "speeds": [x], "eases": ["hold" | "ramp"], "rate": n}
+# The footage is cut into sections at `splits` (seconds from the shot's In, usually a Dolly take's camera keys);
+# section i plays at speeds[i] times the recorded footage (0.5 = half speed, twice as long). eases[j] is how the
+# speed changes at split j: "hold" jumps, "ramp" glides over a short stretch either side. `rate` (optional, only
+# shown in the Speed window) is the take's export speed: game seconds per footage second.
+# Times: scene time -> (freezes) -> "retimed" time -> (speed) -> footage time. The same sums as retimeSegs() in the page.
+RAMP_MAX = 0.5  # a ramp is at most this long either side of its split (footage seconds)
+
+
+def _clean_retime(rt):
+    rt = _dict(rt)
+    splits = [round(_num(v, 0.01, 600, 0), 4) for v in (rt.get("splits") if isinstance(rt.get("splits"), list) else [])[:200]
+              if isinstance(v, (int, float))]
+    sp = rt.get("speeds") if isinstance(rt.get("speeds"), list) else []
+    es = rt.get("eases") if isinstance(rt.get("eases"), list) else []
+    if len(sp) != len(splits) + 1 or not all(isinstance(v, (int, float)) for v in sp):
+        return None
+    if any(b - a < 0.04 for a, b in zip(splits, splits[1:])):
+        return None  # (out of order, or two splits on one frame)
+    speeds = [round(_num(v, 0.05, 16, 1), 4) for v in sp]
+    eases = [e if e in ("hold", "ramp") else "hold" for e in (list(es) + ["hold"] * len(splits))[:len(splits)]]
+    if all(abs(v - 1) < 1e-9 for v in speeds):
+        return None  # (everything at the recorded speed: no remap)
+    out = {"splits": splits, "speeds": speeds, "eases": eases}
+    if isinstance(rt.get("rate"), (int, float)) and 0.01 <= rt["rate"] <= 10:
+        out["rate"] = round(float(rt["rate"]), 6)
+    return out
+
+
+def _retime_segs(rt):
+    """The remap as pieces [a, b, qa, qb, Ra] in footage seconds: q = 1/speed (seconds shown per footage second)
+    goes straight from qa to qb over the piece; Ra = retimed seconds at a."""
+    sp, es = rt["splits"], rt["eases"]
+    q = [1.0 / v for v in rt["speeds"]]
+    segs, cur = [], 0.0
+    for j, s in enumerate(sp):
+        prev = s - (sp[j - 1] if j else 0.0)
+        nxt = (sp[j + 1] - s) if j + 1 < len(sp) else 1e9
+        w = min(RAMP_MAX, 0.25 * prev, 0.25 * nxt) if es[j] == "ramp" else 0.0
+        if s - w > cur:
+            segs.append([cur, s - w, q[j], q[j]])
+        if w > 0:
+            segs.append([s - w, s + w, q[j], q[j + 1]])
+        cur = s + w
+    segs.append([cur, math.inf, q[-1], q[-1]])
+    r = 0.0
+    for g in segs:
+        g.append(r)
+        if g[1] < math.inf:
+            r += (g[1] - g[0]) * (g[2] + g[3]) / 2
+    return segs
+
+
+def retimed(scene, f):
+    """Footage seconds -> retimed seconds (without freezes)."""
+    rt = scene.get("retime")
+    if not rt:
+        return f
+    segs = _retime_segs(rt)
+    if f <= 0:
+        return f * segs[0][2]
+    for a, b, qa, qb, ra in segs:
+        if f <= b:
+            d = f - a
+            return ra + qa * d + ((qb - qa) * d * d / (2 * (b - a)) if b < math.inf and b > a else 0.0)
+    return f
+
+
+def raw_t(scene, r):
+    """Retimed seconds -> footage seconds (the inverse of retimed)."""
+    rt = scene.get("retime")
+    if not rt:
+        return r
+    segs = _retime_segs(rt)
+    if r <= 0:
+        return r / segs[0][2]
+    for a, b, qa, qb, ra in segs:
+        rb = ra + (b - a) * (qa + qb) / 2 if b < math.inf else math.inf
+        if r <= rb:
+            c, A = r - ra, ((qb - qa) / (2 * (b - a)) if b < math.inf and b > a else 0.0)
+            return a + 2 * c / (qa + math.sqrt(max(0.0, qa * qa + 4 * A * c)))
+    return r
+
+
+def speed_at(scene, f):
+    """How fast the footage plays at footage second f (1 = as recorded)."""
+    rt = scene.get("retime")
+    if not rt:
+        return 1.0
+    for a, b, qa, qb, _ in _retime_segs(rt):
+        if f <= b:
+            return 1.0 / (qa + (qb - qa) * (max(f, a) - a) / (b - a) if b < math.inf and b > a else qa)
+    return 1.0
+
+
 def foot_t(scene, t):
-    """Scene seconds -> footage seconds (from the shot's start), through any freeze frames (see footT in the page)."""
+    """Scene seconds -> footage seconds (from the shot's start), through any freeze frames and the Speed remap
+    (see footT in the page)."""
     off = 0.0
     for f in scene.get("freezes") or []:
         if t <= f["at"]:
             break
         if t < f["at"] + f["dur"]:
-            return f["at"] - off
+            return raw_t(scene, f["at"] - off)
         off += f["dur"]
-    return t - off
+    return raw_t(scene, t - off)
 
 
 def scene_t(scene, ft):
     """Footage seconds -> the first scene moment showing them (the inverse of foot_t)."""
+    ft = retimed(scene, ft)
     off = 0.0
     for f in scene.get("freezes") or []:
         if f["at"] - off >= ft - 1e-9:
@@ -550,6 +647,9 @@ def clean(scene, grab_dir):
     fz = _clean_freezes(scene.get("freezes"))
     if fz:
         out["freezes"] = fz
+    rt = _clean_retime(scene.get("retime"))
+    if rt:
+        out["retime"] = rt
     track_ids = {k["id"] for k in out["tracks"]}
     for L in scene["layers"]:
         if not isinstance(L, dict) or _pick(L.get("type"), LAYER_TYPES, None) is None:
@@ -936,7 +1036,8 @@ def waveforms(grab_dir, scene):
     out = {"footage": None, "music": None}
     fs = footage_source(g)
     if fs:
-        out["footage"] = dict(fs, rate=50, peaks=peaks(g.parent.parent / fs["file"], fs["start"], scene["duration"]))
+        out["footage"] = dict(fs, rate=50, peaks=peaks(g.parent.parent / fs["file"], fs["start"],
+                                                    max(scene["duration"], foot_t(scene, scene["duration"]))))  # (sped up: more footage)
     m = (scene.get("audio") or {}).get("music")
     if m and (g / m["src"]).is_file():
         out["music"] = {"src": m["src"], "rate": 20, "peaks": peaks(g / m["src"], rate=20)}
@@ -1503,7 +1604,8 @@ def version(grab_dir, vid):
 
 def footage_parts(sc):
     """How the footage plays through the scene: [{"kind": "run" | "hold", "at": scene s, "len": s, "foot": footage s
-    from the shot's start}]. "hold" = a freeze frame (the footage held at `foot`). Used by the shot's sound and by
+    from the shot's start (retimed seconds with a Speed remap: see export_footage)}]. "hold" = a freeze frame
+    (the footage held at `foot`). Used by the shot's sound and by
     the CapCut export, so both follow the freezes exactly like the page does."""
     dur, out, t, fl = float(sc["duration"]), [], 0.0, 0.0
     for f in sc.get("freezes") or []:
@@ -1517,13 +1619,102 @@ def footage_parts(sc):
     return [p for p in out if p["len"] > 1e-3]
 
 
+def _atempo(v):
+    """ffmpeg's atempo takes 0.5..2 per step: chain steps for any speed (the pitch stays put)."""
+    out = []
+    while v < 0.5 - 1e-9:
+        out.append("atempo=0.5")
+        v /= 0.5
+    while v > 2 + 1e-9:
+        out.append("atempo=2")
+        v /= 2
+    return out + [f"atempo={v:.6f}"]
+
+
+def retimed_clip(grab_dir, sc):
+    """The shot's footage played through the Speed remap, as its own video (scene/retimed-<id>.mp4, made once per
+    remap): every frame is the exact one the page shows; the game's sound is sped up / slowed down with its pitch
+    kept (ramps in short steps). The CapCut project and the finished video's sound use it, so nothing drifts.
+    -> (path, length in seconds), or None when the shot isn't a video."""
+    v = video_footage(grab_dir)
+    src = Path(grab_dir).parent.parent / v["file"] if v else None
+    if not src or not src.is_file():
+        return None
+    meta = _read(Path(grab_dir) / "grab.json") or {}
+    vfps, fps = float(meta.get("fps") or sc["fps"]), float(sc["fps"])
+    W, H = int(meta.get("width") or sc["width"]), int(meta.get("height") or sc["height"])
+    flen = v["end"] - v["start"]
+    rlen = retimed(sc, flen)
+    key = json.dumps([sc["retime"], v, fps, src.stat().st_mtime, W, H], sort_keys=True)
+    out = Path(grab_dir) / "scene" / f"retimed-{hashlib.sha1(key.encode()).hexdigest()[:10]}.mp4"
+    if out.is_file() and out.stat().st_size > 0:
+        return out, rlen
+    out.parent.mkdir(parents=True, exist_ok=True)
+    for old in out.parent.glob("retimed-*.mp4"):  # (only the latest remap's clip is kept)
+        old.unlink(missing_ok=True)
+    # the sound: one piece per steady stretch, ramps in ~0.25 s steps, each sped with atempo
+    chain, labels = [], []
+    if has_audio(src):
+        edges = []
+        for a, b, qa, qb, _ in _retime_segs(sc["retime"]):
+            b = min(b, flen)
+            if b <= a:
+                continue
+            n = 1 if qa == qb else max(1, int(math.ceil((b - a) * (qa + qb) / 2 / 0.25)))
+            edges += [(a + (b - a) * i / n, a + (b - a) * (i + 1) / n) for i in range(n)]
+        for i, (a, b) in enumerate(edges):
+            ln = retimed(sc, b) - retimed(sc, a)
+            if ln < 1e-3:
+                continue
+            chain.append(f"[1:a]atrim=start={v['start'] + a:.4f}:end={v['start'] + b:.4f},asetpts=PTS-STARTPTS,"
+                         + ",".join(_atempo((b - a) / ln)) + f",aresample=48000,aformat=channel_layouts=stereo[p{i}]")
+            labels.append(f"[p{i}]")
+    cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-"]
+    if labels:
+        chain.append(f"{''.join(labels)}concat=n={len(labels)}:v=0:a=1,apad[aout]")
+        cmd += ["-i", str(src), "-filter_complex", ";".join(chain), "-map", "0:v", "-map", "[aout]", "-c:a", "aac", "-b:a", "192k"]
+    tmp = out.with_name(out.stem + ".part.mp4")
+    cmd += ["-c:v", "libx264", "-crf", "16", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-t", f"{rlen:.4f}", str(tmp)]
+    import renderer  # (its in-order decoder hands out the frame shown at each moment)
+    foot = renderer._Footage(src, v["start"], vfps, W, H)
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for k in range(max(1, int(round(rlen * fps)))):
+            fi = int(math.floor((v["start"] + raw_t(sc, k / fps)) * vfps + 1e-6))
+            proc.stdin.write(foot.get(fi).tobytes())
+        proc.stdin.close()
+    except (BrokenPipeError, OSError):
+        pass
+    finally:
+        foot.close()
+    err = proc.stderr.read().decode(errors="ignore")
+    if proc.wait() or not tmp.is_file():
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError("Making the sped-up / slowed-down footage failed: " + err[-300:])
+    tmp.replace(out)
+    return out, rlen
+
+
+def export_footage(grab_dir, sc):
+    """Where the shot's footage (and its sound) is read from for exports: (video file, start seconds in it). With a
+    Speed remap that's the retimed clip from its start (footage_parts' "foot" is then in its time), else the video
+    from the shot's In. None when the shot isn't a video."""
+    if sc.get("retime"):
+        c = retimed_clip(grab_dir, sc)
+        return (c[0], 0.0) if c else None
+    v = video_footage(grab_dir)
+    src = Path(grab_dir).parent.parent / v["file"] if v else None
+    return (src, v["start"]) if src and src.is_file() else None
+
+
 def add_shot_sound(grab_dir, sc, mp4):
     """The finished video (footage + drawings) gets the shot's own sound: the footage audio from In to Out at the
     shot's volume, silent through freeze frames, with its fade in / out. (The song stays a timing guide.)"""
-    v = video_footage(grab_dir)
-    src = Path(grab_dir).parent.parent / v["file"] if v else None
-    if not src or not src.is_file() or not has_audio(src):
+    fs = export_footage(grab_dir, sc)  # (with a Speed remap: the retimed clip, its sound already sped / slowed)
+    src = fs[0] if fs else None
+    if not src or not has_audio(src):
         return False
+    v = {"start": fs[1]}
     a = sc.get("audio") or {}
     dur = float(sc["duration"])
     chain, labels = [], []
@@ -1579,12 +1770,13 @@ def shift_footage(grab_dir, sc, d, length):
     fps = sc["fps"]
     # scene time moves by where footage `d` first shows (freezes in the cut-away part go with it); trackers and
     # footage move by d itself
-    ts = scene_t(sc, d) if d > 0 else d
+    ts = scene_t(sc, d) if d > 0 else retimed(sc, d)
+    rd = retimed(sc, d)
     fz, off = [], 0.0
     for f in sc.get("freezes") or []:
-        held = f["at"] - off  # the footage moment this freeze holds
+        held = f["at"] - off  # the (retimed) footage moment this freeze holds
         off += f["dur"]
-        if held >= d - 1e-9:
+        if held >= rd - 1e-9:
             fz.append({"at": round(f["at"] - ts, 4), "dur": f["dur"]})
     for L in sc["layers"]:
         _shift_layer(L, -ts)
@@ -1593,6 +1785,14 @@ def shift_footage(grab_dir, sc, d, length):
     sc["freezes"] = fz
     if not fz:
         sc.pop("freezes", None)
+    rt = sc.get("retime")
+    if rt:  # Speed sections stay on their footage: splits before the new In go (with the section they ended)
+        sp, v, e = [round(x - d, 4) for x in rt["splits"]], list(rt["speeds"]), list(rt["eases"])
+        while sp and sp[0] <= 0.01:
+            sp.pop(0), v.pop(0), e.pop(0)
+        sc["retime"] = _clean_retime(dict(rt, splits=sp, speeds=v, eases=e))
+        if not sc["retime"]:
+            sc.pop("retime")
     for ks in (sc.get("cam_fx") or {}).values():  # camera moves ride along with what they were lined up with
         for k in ks:
             k[0] = round(max(0.0, k[0] - ts), 4)
@@ -1634,7 +1834,7 @@ def shift_footage(grab_dir, sc, d, length):
         if L.get("follow") in gone:
             L["follow"] = None
             L.pop("follow_ref", None)
-    sc["duration"] = round(length + sum(f["dur"] for f in sc.get("freezes") or []), 4)
+    sc["duration"] = round(retimed(sc, length) + sum(f["dur"] for f in sc.get("freezes") or []), 4)
     return sc
 
 

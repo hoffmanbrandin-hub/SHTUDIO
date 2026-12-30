@@ -878,6 +878,16 @@ class Handler(BaseHTTPRequestHandler):
                     elif vf and abs(vf - info["frames"]) > 2 and float(meta.get("start") or 0) == 0:
                         note = f"Heads up: the camera has {info['frames']} frames but this footage has about {vf}. Use the take's own video (Shot.mp4), untrimmed."
                     return self._json({**info, "name": Path(info["dir"]).name, "note": note})
+                if action == "dolly_timing":  # the Speed window: where the linked take's camera keys land, its export speed
+                    import dolly
+                    if not (data.get("scene") or {}).get("dolly"):
+                        return self._json({"error": "Link the Dolly take first (File ▸ Link a Dolly take)."}, 400)
+                    meta = scene._read(gdir / "grab.json") or {}
+                    try:
+                        return self._json(dolly.timing(data["scene"]["dolly"]["dir"], float(meta.get("fps") or 60),
+                                                       float(meta.get("start") or 0)))
+                    except (dolly.DollyError, OSError, ValueError, KeyError) as exc:
+                        return self._json({"error": str(exc)}, 400)
                 if action == "track_cancel":  # stop a running track job (the tracker cleans up after itself)
                     job = JOBS.get(str(data.get("job") or ""))
                     if not job or not str(job.get("title", "")).startswith("Studio track"):

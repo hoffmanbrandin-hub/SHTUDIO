@@ -30,7 +30,7 @@ const WIN_ICONS = {
 };
 const winIcon = (k) => (!k ? "" : ICON[k] || WIN_ICONS[k] || (String(k).startsWith("<svg") ? k : ""));
 // the Window menu and the top bar list them in this order (windows made later by other parts slot in by id)
-const WIN_ORDER = ["settings", "fx", "graph", "effects", "tracking", "shots", "export"];
+const WIN_ORDER = ["settings", "fx", "graph", "effects", "tracking", "shots", "speed", "export"];
 const winRank = (w) => (WIN_ORDER.includes(w.id) ? WIN_ORDER.indexOf(w.id) : 99);
 const WIN_STATES = ["hidden", "float", "left", "right", "popped"];
 const WIN_MIN_W = 220, WIN_MIN_H = 120;
@@ -520,6 +520,7 @@ function winMenu() {
     items.length = 0;
     for (const w of [...wins.values()].sort((a, b) => winRank(a) - winRank(b)))
       items.push([w.title, w.key, null, { chk: () => w.isOpen(), run: () => w.toggle() }]);
+    if (!wins.has("speed") && typeof openSpeed === "function") items.push(["Speed", "Shift+S", null, { run: () => openSpeed() }]); // (27: made on first use)
     items.push("-", ["Reset window layout", "", () => resetWins()]);
     buildMenus();
   });

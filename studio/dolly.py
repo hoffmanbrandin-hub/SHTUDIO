@@ -267,3 +267,67 @@ def link_info(path):
     take_dir = t["file"].parent.parent if t["file"].parent.name == "depth" else t["file"].parent
     return {"dir": str(take_dir), "frames": t["frames"], "width": t["width"], "height": t["height"],
             "exr": t["exr"] is not None, "complete": t["complete"]}
+
+
+# ------------------------------------------------------------------ timing (the Speed window)
+def _project_keys(take_dir):
+    """Camera key times (replay seconds) from the take's Dolly project, if one was saved with it:
+    project/<name>.dolly.json (Export ▸ Save project copy), a .dolly.json beside it, or a shot.json that is a
+    project (a .dlypack's). -> (times, file name) or ([], None). The native timing sidecar (shot.json /
+    <video>.shot.json, format deadlock-dolly-shot) has no camera keys, so it's skipped."""
+    d = Path(take_dir)
+    cands = sorted((d / "project").glob("*.dolly.json")) + sorted(d.glob("*.dolly.json")) + [d / "shot.json"]
+    for f in cands:
+        try:
+            p = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(p, dict) or p.get("format") != "deadlock-dolly" or not isinstance(p.get("keyframes"), list):
+            continue
+        start = float(p.get("start_tick") or 0) / float(p.get("tick_rate") or 64)
+        ts = sorted(float(k["time"]) for k in p["keyframes"] if isinstance(k, dict) and isinstance(k.get("time"), (int, float)))
+        if ts:
+            return [start + t for t in ts], ts, f.name
+    return [], [], None
+
+
+def timing(path, vfps, vstart=0.0):
+    """Where the take's camera keys land in the footage, and its export speed.
+    -> {"rate": game seconds per video second (0.5 = exported at half speed) or None, "cams": [{"t": footage s from
+    the shot's In, "label"}], "source": where the keys came from ("" = none found: cuts found in the camera instead)}"""
+    t = load(path)
+    d = json.loads(t["file"].read_text(encoding="utf-8"))
+    recs = sorted((r for r in d.get("records") or [] if isinstance(r.get("replay_time"), (int, float))),
+                  key=lambda r: int(r.get("frame", 0)))
+    out = {"rate": None, "cams": [], "source": ""}
+    if len(recs) < 2:
+        return out
+    fr = np.array([int(r["frame"]) for r in recs], float)
+    rt = np.maximum.accumulate(np.array([float(r["replay_time"]) for r in recs]))
+    span = (fr[-1] - fr[0]) / vfps
+    if span > 0 and rt[-1] > rt[0]:
+        rate = float((rt[-1] - rt[0]) / span)
+        out["rate"] = round(rate, 4) if 0.01 <= rate <= 10 else None
+    take_dir = t["file"].parent.parent if t["file"].parent.name == "depth" else t["file"].parent
+    keys_abs, keys_rel, src = _project_keys(take_dir)
+    if keys_abs:
+        # the camera's replay_time may count from the demo's start or from the shot's: use whichever fits
+        for ks in (keys_abs, keys_rel, [k - keys_rel[0] + rt[0] for k in keys_rel]):
+            inside = [k for k in ks if rt[0] - 0.05 <= k <= rt[-1] + 0.05]
+            if len(inside) >= max(1, len(ks) // 2):
+                break
+        for i, k in enumerate(ks):
+            if rt[0] - 0.05 <= k <= rt[-1] + 0.05:
+                f = float(np.interp(k, rt, fr)) if rt[-1] > rt[0] else fr[0]
+                out["cams"].append({"t": round(f / vfps - vstart, 4), "label": f"Cam {i + 1}"})
+        out["source"] = src
+        return out
+    # no project: hard cuts in the camera path (a jump far bigger than its usual step) are the camera changes
+    pos = np.array([r.get("position") or [0, 0, 0] for r in recs], float)
+    step = np.linalg.norm(np.diff(pos, axis=0), axis=1)
+    med = float(np.median(step)) if len(step) else 0
+    n = 1
+    for i in np.flatnonzero(step > max(50.0, 20 * med)):
+        n += 1
+        out["cams"].append({"t": round(fr[i + 1] / vfps - vstart, 4), "label": f"Cut {n}"})
+    return out

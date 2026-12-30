@@ -250,7 +250,9 @@ def _fill_project(grab_dir, sc, out, native, baked, overlay, overlay_t0):
     gj = grab_dir / "grab.json"
     if gj.exists():
         meta = json.loads(gj.read_text(encoding="utf-8"))
-        src = vf / meta.get("video", "")
+        src, start = vf / meta.get("video", ""), meta.get("start", 0)
+        if src.is_file() and sc.get("retime"):  # a Speed remap: CapCut gets the retimed footage, start to end
+            src, start = scene_mod.export_footage(grab_dir, sc)
         if src.is_file() and sc.get("freezes"):
             # freeze frames: the shot is cut into runs, with a still of the held frame in each freeze (CapCut plays
             # it exactly as the Studio does, so the overlay stays on its footage)
@@ -258,22 +260,23 @@ def _fill_project(grab_dir, sc, out, native, baked, overlay, overlay_t0):
             stills.mkdir(parents=True, exist_ok=True)
             mdur = probe_duration(src)
             parts = scene_mod.footage_parts(sc)
-            pngs = {i: stills / f"still-{i:02d}-{meta['start'] + p['foot']:.3f}s.png" for i, p in enumerate(parts) if p["kind"] != "run"}
-            _stills(src, {pngs[i]: meta["start"] + parts[i]["foot"] for i in pngs}, meta.get("fps"))
+            tag = f"{src.stem}-" if sc.get("retime") else ""  # (the retimed clip's stills are its own)
+            pngs = {i: stills / f"still-{i:02d}-{tag}{start + p['foot']:.3f}s.png" for i, p in enumerate(parts) if p["kind"] != "run"}
+            _stills(src, {pngs[i]: start + parts[i]["foot"] for i in pngs}, meta.get("fps"))
             for i, p in enumerate(parts):
                 if p["kind"] == "run":
-                    add_video(d, src.resolve(), meta["start"] + p["foot"], p["len"], at=p["at"], width=meta["width"],
+                    add_video(d, src.resolve(), start + p["foot"], p["len"], at=p["at"], width=meta["width"],
                               height=meta["height"], media_dur=mdur)
                 else:
                     png = pngs[i]
                     add_video(d, png.resolve(), 0.0, p["len"], at=p["at"], width=meta["width"], height=meta["height"],
                               media_dur=10800.0, template=PHOTO_TEMPLATE)
             n = len(sc["freezes"])
-            made.append(f"shot: {src.name} @ {meta['start']:.2f}s with {n} freeze frame{'s' * (n != 1)}")
+            made.append(f"shot: {src.name} @ {start:.2f}s with {n} freeze frame{'s' * (n != 1)}")
         elif src.is_file():
-            add_video(d, src.resolve(), meta["start"], dur, width=meta["width"], height=meta["height"],
+            add_video(d, src.resolve(), start, dur, width=meta["width"], height=meta["height"],
                       media_dur=probe_duration(src))
-            made.append(f"shot: {src.name} @ {meta['start']:.2f}s")
+            made.append(f"shot: {src.name} @ {start:.2f}s" + (" (sped up / slowed down: Speed window)" if sc.get("retime") else ""))
     if baked:
         t0 = overlay_t0
         add_video(d, overlay.resolve(), 0.0, dur - t0, at=t0, width=W, height=H,

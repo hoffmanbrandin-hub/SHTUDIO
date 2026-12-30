@@ -24,6 +24,7 @@ function startFootageSound(t) {
   if (!snd.waves.footage || !snd.footOn) return;
   snd.footage.currentTime = footBase() + footT(t);
   snd.footage.volume = Math.min(1, S.audio?.footage_gain ?? 1);
+  speedTick(t);
   if (!inFreeze(t)) snd.footage.play().catch(() => {}); // (silent while the frame is frozen)
 }
 function startSound(t) {
@@ -45,7 +46,7 @@ function stopSound() {
   snd.music.pause();
 }
 function soundClock() {
-  if (freezeList().length) return musicClock(); // footage clocks stop during freezes: the system clock (or the song) leads
+  if (freezeList().length || S.retime) return musicClock(); // footage clocks stop during freezes (and change speed with Speed): the system clock (or the song) leads
   if (snd.waves.footage && snd.footOn && !snd.footage.paused) return snd.footage.currentTime - footBase();
   const m = music();
   if (m && !snd.music.paused && snd.music.currentTime < snd.music.duration - 0.05)
@@ -56,6 +57,21 @@ function soundClock() {
 function musicClock() {
   const m = music();
   return m && !snd.music.paused && snd.music.currentTime < snd.music.duration - 0.05 ? snd.music.currentTime - m.start_at : null;
+}
+// Speed (27): the footage and its sound play at the section's speed (the sound keeps its pitch, like the export)
+let lastRate = 1;
+function speedTick(t) {
+  const r = S.retime ? clamp(speedAtFoot(footT(t)), 0.0625, 16) : 1;
+  if (Math.abs(r - lastRate) < 0.01 && vid.playbackRate === r) return;
+  lastRate = r;
+  for (const m of [vid, snd.footage]) {
+    m.preservesPitch = true;
+    try {
+      m.playbackRate = r;
+    } catch {
+      /* (a rate the browser won't play: it stays as it was, the picture is still re-synced) */
+    }
+  }
 }
 // entering / leaving a freeze frame while playing: hold the picture and the footage's sound, then carry on
 let wasFrozen = false;
@@ -344,6 +360,7 @@ function play() {
     }
     T = t;
     freezeTick(T);
+    speedTick(T);
     if (!wasFrozen) syncVideo(T);
     if (T > tl.t0 + tl.span || T < tl.t0) panTimeline(T - tl.t0 - tl.span * 0.1); // keep the playhead in view
     preload(Math.round(footT(T) * fps()));

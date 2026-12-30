@@ -1068,7 +1068,7 @@ def footage_frames(grab_dir, scene, start, end, width=None):
     h = int(round(scene["height"] * TRACK_W / scene["width"] / 2) * 2)
     cmd = ["ffmpeg", "-v", "error", "-ss", f"{v['start'] + start:.3f}", "-i", str(src),
            "-vf", f"fps={fps},scale={TRACK_W}:{h},format=gray", "-frames:v", str(i1 - i0 + 1), "-f", "rawvideo", "-"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
         for _ in range(i1 - i0 + 1):
             raw = p.stdout.read(TRACK_W * h)

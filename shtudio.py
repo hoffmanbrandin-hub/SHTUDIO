@@ -49,6 +49,22 @@ def start_scout(out, port):
     return server, f"scans: {scout_app.Handler.store.dir}"
 
 
+def watch_parent():
+    """Stop when the desktop app closes our stdin (it quit or crashed). The pipe is moved out of the way first and
+    stdin becomes "nothing": ffmpeg looks at its stdin for key presses, and on Windows that waits for ever while we're
+    reading the same pipe, so ffmpeg sent its last frame but never ended (tracking sat at 99%)."""
+    pipe = os.dup(0)
+    nul = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nul, 0)  # (also what every program we start gets)
+    os.close(nul)
+
+    def wait():
+        while os.read(pipe, 1024):
+            pass
+        os._exit(0)
+    threading.Thread(target=wait, daemon=True).start()
+
+
 def main():
     ap = argparse.ArgumentParser(description="Shtudio: all three apps in one window")
     ap.add_argument("-o", "--out", default=str(LIBRARY), help="library folder")
@@ -60,7 +76,7 @@ def main():
     ap.add_argument("--quit-with-parent", action="store_true", help="stop when stdin closes (the desktop app starts it this way)")
     args = ap.parse_args()
     if args.quit_with_parent:
-        threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
+        watch_parent()
     out = Path(args.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
     ports = {"sounds": args.sounds_port or args.port + 2, "scout": args.scout_port or args.port + 3}

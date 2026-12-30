@@ -13,6 +13,7 @@ function start() {
   up.autoInstallOnAppQuit = true;
   if (process.env.SHTUDIO_UPDATE_URL) up.setFeedURL({ provider: "generic", url: process.env.SHTUDIO_UPDATE_URL });
   up.on("update-available", (i) => Object.assign(state, { step: "downloading", next: i.version }));
+  up.on("download-progress", (p) => (state.percent = Math.floor(p.percent)));
   up.on("update-not-available", () => (state.step = "latest"));
   up.on("update-downloaded", (i) => Object.assign(state, { step: "ready", next: i.version }));
   up.on("error", (e) => state.step !== "ready" && Object.assign(state, { step: "failed", why: String(e?.message || e).slice(0, 300) }));

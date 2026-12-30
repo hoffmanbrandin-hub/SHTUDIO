@@ -484,3 +484,5 @@ h2 span {
 .takes button:hover { border-color: #34c172; }
 .upd { margin: 0 8px 8px; padding: 8px 12px; border: 0; border-radius: 6px; background: #1e7d46; color: #fff; font-weight: 600; cursor: pointer; }
 .upd[hidden] { display: none; }
+#updbar { display: block; width: calc(100% - 16px); height: 5px; margin: 0 8px 8px; accent-color: #34c172; }
+#updbar[hidden] { display: none; }

@@ -41,6 +41,22 @@ try {
   console.log("ok    the button says:", await page.textContent("#upd"));
   await page.evaluate(() => document.getElementById("startdlg").close());
   await page.click("#upd").catch(() => {});
+  // the installer's progress window: seen while it works, and photographed (small, into the log: "SHOT <base64 jpg>")
+  let seen = "";
+  const look = () => {
+    const r = spawnSync("powershell", ["-NoProfile", "-c", `$w = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -match 'setup|installer|shtudio' -and $_.Path -ne '${exe}' };
+      if ($w) { Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds;
+        $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height; $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size);
+        $m = New-Object System.IO.MemoryStream; $i.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg);
+        "$($w[0].ProcessName) '$($w[0].MainWindowTitle)'|" + [Convert]::ToBase64String($m.ToArray()) }`], { encoding: "utf-8", maxBuffer: 64e6 });
+    const [name, pic] = r.stdout.trim().split("|");
+    if (pic) (seen = name), fs.writeFileSync("update-window.jpg", Buffer.from(pic, "base64"));
+    return !!pic;
+  };
+  await until("a progress window shows while it updates", () => look() && seen, 60);
+  await wait(2500);
+  look();
+  console.log("SHOT " + fs.readFileSync("update-window.jpg").toString("base64"));
   const ver = () => spawnSync("powershell", ["-NoProfile", "-c", `(Get-Item '${exe}').VersionInfo.ProductVersion`], { encoding: "utf-8" }).stdout.trim();
   await until("the newer version is installed", () => ver().startsWith(next) && ver(), 180);
   await until("and opened again by itself, with its server", async () => (await fetch("http://127.0.0.1:8766/api/state")).ok, 90);

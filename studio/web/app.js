@@ -318,15 +318,20 @@ async function showUpdate(what) {
   const u = await window.shtudioDesktop?.update?.(what);
   if (!u) return;
   $("ver").hidden = false;
-  $("ver").textContent = `Shtudio ${u.version}` + ({ checking: " · looking for updates…", latest: " · up to date", downloading: ` · getting ${u.next}…`, failed: " · couldn't check for updates" }[u.step] || "");
+  $("ver").textContent = `Shtudio ${u.version}` + ({ checking: " · looking for updates…", latest: " · up to date", downloading: ` · getting ${u.next}… ${u.percent || 0}%`, failed: " · couldn't check for updates" }[u.step] || "");
   $("ver").title = u.step === "failed" ? u.why || "" : "";
+  $("updbar").hidden = u.step !== "downloading";
+  $("updbar").value = u.percent || 0;
   $("upd").hidden = u.step !== "ready";
   $("upd").textContent = `Update to ${u.next}`;
   $("upd").title = "Closes Shtudio, updates it and opens it again. Or just carry on: it updates by itself when you close it.";
 }
-$("upd").onclick = () => showUpdate("restart");
+$("upd").onclick = () => {
+  $("ver").textContent = "Closing to update. It opens again by itself…";
+  showUpdate("restart");
+};
 showUpdate();
-setInterval(() => !document.hidden && showUpdate(), 5000);
+setInterval(() => !document.hidden && showUpdate(), 2000);
 refresh().then(checkApps);
 setInterval(() => !document.hidden && refresh(), 3000);
 setInterval(() => !document.hidden && checkApps(), 15000);

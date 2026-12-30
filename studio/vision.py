@@ -871,6 +871,7 @@ def _track_surface(head, it, corners_pct, ref, anchors, on_progress, n_frames):
         bad = 0  # frames in a row without a good lock
         vel = np.zeros(2)  # how far the surface moved last frame (px)
         was_sharp = True  # the last frame was fully locked (not smeared / lost)
+        unsettled = 0  # frames left in which only a strong match counts as sure (after a smear or a loss)
         for k, (idx, img) in enumerate(seq, 1):
             if tick and k % 10 == 0:
                 tick(k)
@@ -972,7 +973,10 @@ def _track_surface(head, it, corners_pct, ref, anchors, on_progress, n_frames):
                 prev = img
             else:
                 H_last, H = H_new, H_new
-            out.append((H, q, ok))
+            # for a few frames after a smear or a loss, a middling match may be the wrong spot: it's shown as unsure
+            # (only the mark changes, not the tracking)
+            unsettled = max(0, unsettled - 1) if locked else 5
+            out.append((H, min(q, 0.45) if unsettled and q < 0.85 else q, ok))
         return out
 
     I = np.eye(3)

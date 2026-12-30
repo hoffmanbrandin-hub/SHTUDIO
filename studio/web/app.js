@@ -68,6 +68,36 @@ $("upfile").onchange = () => {
   $("upfile").value = "";
   if (f) addVideo(f);
 };
+// Import folder: the app is given the folder's place on this PC and reads it there (nothing is uploaded: a take's depth
+// frames can be many GB). It finds the take's own video, camera and depth.
+async function importFolder(path) {
+  $("takes").hidden = true;
+  if (!path) return;
+  $("upmsg").textContent = "Reading the folder…";
+  const r = await post("/api/import_folder", { path });
+  if (r.error) return void ($("upmsg").textContent = "⚠ " + r.error);
+  if (r.takes) {
+    $("upmsg").textContent = `${r.takes.length} takes in there. Which one?`;
+    $("takes").innerHTML = "";
+    for (const t of r.takes) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = `${t.name} · ${new Date(t.time * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`;
+      b.title = t.dir;
+      b.onclick = () => importFolder(t.dir);
+      $("takes").append(b);
+    }
+    $("takes").hidden = false;
+    return;
+  }
+  $("upmsg").textContent = `${r.linked ? `Imported "${r.name}" with its Dolly camera linked.` : `Imported "${r.name}".`}${r.note ? " ⚠ " + r.note : ""}`;
+  refresh();
+  openStudio(r.folder, r.grab);
+}
+$("impbtn").onclick = async () => {
+  const desk = window.shtudioDesktop;
+  importFolder(desk?.pickFolder ? await desk.pickFolder() : prompt("The take's folder (in Explorer: right-click it ▸ Copy as path, then paste here)", ""));
+};
 let uploading = false;
 function addVideo(f) {
   if (uploading) return ($("upmsg").textContent = "One video at a time: wait for this one to finish.");
@@ -111,6 +141,13 @@ addEventListener("drop", (e) => {
   e.preventDefault();
   dragDepth = 0;
   $("drop").hidden = true;
+  const dir = [...e.dataTransfer.items].find((x) => x.webkitGetAsEntry?.()?.isDirectory);
+  if (dir) {
+    const p = window.shtudioDesktop?.pathOf?.(dir.getAsFile());
+    if (p) importFolder(p);
+    else $("upmsg").textContent = "⚠ A browser can't tell where a dropped folder is. Press Import folder instead.";
+    return;
+  }
   const f = [...e.dataTransfer.files].find((x) => /^video\//.test(x.type) || /\.(mp4|mov|mkv|webm)$/i.test(x.name));
   if (!f) return ($("upmsg").textContent = "⚠ That isn't a video (.mp4, .mov, .mkv or .webm).");
   addVideo(f);

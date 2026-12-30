@@ -129,6 +129,51 @@ def studio_on_video(folder):
     return {"grab": STUDIO_GRAB, "trimmed": info["duration"] > STUDIO_MAX}
 
 
+def import_take(out_dir, path):
+    """Import a folder: a Dolly take becomes a project on its own video with its camera and depth already linked. The
+    video is hard-linked when it's on the same drive (no waiting, no extra space), else copied; the depth frames stay
+    where they are. A folder with several takes -> {"takes": [...]} for the page to ask which."""
+    import dolly
+    import scene
+    takes = dolly.takes_in(path)
+    if len(takes) > 1:
+        return {"takes": [{"dir": t["dir"], "name": t["name"], "time": t["time"], "frames": (t["info"] or {}).get("frames")} for t in takes[:60]]}
+    t, info = takes[0], takes[0]["info"]
+    src = Path(t["video"])
+    stem = safe_name(t["name"] or src.stem)
+    n, folder = 2, Path(out_dir) / f"{stem} (my video)"
+    while folder.exists():
+        folder, n = Path(out_dir) / f"{stem} (my video {n})", n + 1
+    folder.mkdir(parents=True)
+    dst = folder / f"{stem}{src.suffix.lower()}"
+    try:
+        try:
+            os.link(src, dst)
+        except OSError:
+            shutil.copy2(src, dst)
+        r = studio_on_video(folder)
+        g = folder / "grabs" / r["grab"]
+        if info:
+            sc = scene.blank(g)
+            sc["dolly"] = {"dir": info["dir"], "frames": info["frames"], "name": t["name"]}
+            scene.save(g, scene.clean(sc, g))
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    notes = []
+    if not info:
+        notes.append("No Dolly camera in that folder, so surfaces will follow the picture. Export the take with Depth master ticked for exact walls.")
+    else:
+        if not info["exr"]:
+            notes.append("The camera is there but not the depth frames: export it again with EXR sequence (float) ticked to place surfaces.")
+        frames = round(probe_media(dst)["duration"] * float((scene._read(g / "grab.json") or {}).get("fps") or 0))
+        if abs(frames - info["frames"]) > 2:
+            notes.append(f"The camera has {info['frames']} frames but the video has about {frames}, so walls may be off. Use the take's uncut video.")
+    if r["trimmed"]:
+        notes.append(f"It opens on the first {STUDIO_MAX:.0f} s.")
+    return {"folder": folder.name, **r, "name": t["name"], "linked": bool(info), "note": " ".join(notes)}
+
+
 def settings_file(out_dir):
     return Path(out_dir) / ".vidgrab-settings.json"
 
@@ -740,6 +785,12 @@ class Handler(BaseHTTPRequestHandler):
             gdir.mkdir(parents=True)
             scene.save(gdir, scene.clean(fontsheet.new_sheet(gdir), gdir))
             return self._json({"folder": folder.name, "grab": gdir.name})
+        elif path == "/api/import_folder":
+            import dolly
+            try:
+                return self._json(import_take(self.out_dir, data.get("path")))
+            except (dolly.DollyError, ValueError, OSError, subprocess.SubprocessError) as exc:
+                return self._json({"error": str(exc)}, 400)
         elif path == "/api/studio_open":
             folder = self._inside(data.get("folder", ""))
             if not folder or folder == self.out_dir.resolve() or not folder.is_dir():

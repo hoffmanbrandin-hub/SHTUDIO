@@ -3,7 +3,7 @@
 // The first things to learn, in order, in a small window beside the work: each step ticks itself off once the scene has
 // it. Opens by itself the first time (then Help ▸ Start here); nothing runs while it's closed.
 const START_STEPS = [
-  ["Open a Dolly take", "Export the take in Dolly with <b>Depth master</b> and <b>EXR sequence</b> ticked, then use New from video on its own mp4, uncut. Its camera is found and linked by itself.",
+  ["Open a Dolly take", "Export the take in Dolly with <b>Depth master</b> and <b>EXR sequence</b> ticked, then press <b>Import folder</b> on the home page and pick the take. Its video, camera and depth are linked for you.",
     () => !!S.dolly, "Link a take", () => linkDolly(), () => !!video],
   ["Split it into shots", "Right-click the shot in the strip at the top ▸ <b>Split at every camera cut</b>, or pick a time. Animate one shot at a time.",
     () => shotInfo?.shots.length > 1, "Split at cuts", () => splitAtCuts(), () => !!video],

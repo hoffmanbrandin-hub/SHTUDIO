@@ -277,6 +277,69 @@ def take_roots():
     return [p for p in [*(d / "DeadlockDolly" for d in docs), h / "Videos"] if p.is_dir()]
 
 
+SIDE_VIDEO = ("depth", "player", "world", "mask", "matte", "normal")  # a take's extra layers, not its picture
+VIDEO = (".mp4", ".mov", ".mkv", ".webm")
+
+
+def _picture(d, frames=0):
+    """The take's own recording in a folder: not its depth / players layer, and with as many frames as the camera."""
+    vids = [f for f in sorted(Path(d).iterdir()) if f.is_file() and f.suffix.lower() in VIDEO and not f.name.startswith(".")]
+    main = [f for f in vids if not any(w in f.stem.lower() for w in SIDE_VIDEO)] or vids
+    if len(main) > 1 and frames:
+        import cv2
+
+        def off(f):
+            cap = cv2.VideoCapture(str(f))
+            n = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+            cap.release()
+            return abs(n - frames) if n > 0 else 1e9
+        near = {f: off(f) for f in main}
+        main = [f for f in main if near[f] <= min(near.values()) + 2]
+    d = Path(d)
+    return max(main, key=lambda f: (f.stem.lower() == d.name.lower(), f.stat().st_size), default=None)
+
+
+def takes_in(path, depth=3, limit=5000):
+    """What's in a folder you import: the take itself (its video + depth/camera.json), or every take inside it.
+    -> [{"dir", "name", "video", "info": link_info() or None (just a video), "time"}], newest first."""
+    d = Path(str(path or "").strip().strip('"')).expanduser()
+    if not str(path or "").strip() or not d.is_absolute() or not d.exists():
+        raise DollyError("That folder isn't there. Pick the take's folder.")
+    if d.is_file():
+        d = d.parent
+    if d.name.lower() in ("exr", "depth") and not (d / "depth").is_dir():  # (picked one of the take's own folders)
+        d = d.parent.parent if d.name.lower() == "exr" else d.parent
+    out, todo, seen, plain = [], [(d, 0)], 0, None
+    while todo and seen < limit:
+        p, lv = todo.pop(0)
+        seen += 1
+        try:
+            subs = [Path(x.path) for x in os.scandir(p) if x.is_dir(follow_symlinks=False)]
+            cam = next((c for c in (p / "depth" / "camera.json", p / "camera.json") if c.is_file()), None)
+            info = None
+            if cam:
+                try:
+                    info = link_info(p)
+                except DollyError:  # (a take that was cut off: its video still opens)
+                    pass
+            v = _picture(p, info["frames"] if info else 0) if cam or p == d else None
+        except OSError:
+            continue
+        if cam and v:
+            out.append({"dir": str(p), "name": p.name, "video": str(v), "info": info, "time": v.stat().st_mtime})
+            continue
+        if v:
+            plain = {"dir": str(p), "name": p.name, "video": str(v), "info": None, "time": v.stat().st_mtime}
+        if lv < depth:
+            todo += [(s, lv + 1) for s in sorted(subs) if s.name.lower() not in ("exr", "world", "depth") and not s.name.startswith(".")]
+    out.sort(key=lambda t: -t["time"])
+    if not out and plain:
+        out = [plain]
+    if not out:
+        raise DollyError("No video in that folder. Pick the take's folder: the one with its .mp4 and a depth folder.")
+    return out
+
+
 def _ends(f):
     with open(f, "rb") as h:
         a = h.read(65536)

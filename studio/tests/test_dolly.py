@@ -280,3 +280,50 @@ def test_find_take_by_its_video(tmp_path):
     assert r["dir"] == str(shots / "mine") and r["frames"] == 3 and r["exr"]
     v.write_bytes(b"c" * 200000)
     assert dolly.find_take(v, [tmp_path]) is None and dolly.find_take(tmp_path / "gone.mp4", [tmp_path]) is None
+
+
+def _take_folder(d, frames=30, name=None, extra=(), exr=True):
+    """A take's folder as Dolly saves it: its video, camera, depth frames folder, and side videos."""
+    import subprocess
+    name = name or d.name
+    (d / "depth" / ("exr" if exr else "")).mkdir(parents=True)
+    eye = [1.0 * (a % 5 == 0) for a in range(16)]
+    (d / "depth" / "camera.json").write_text(json.dumps({
+        "format": "deadlock-dolly-camera", "version": 1, "width": 64, "height": 36, "complete": True, "records": [
+            {"frame": i, "state": "complete", "replay_time": i / 30, "projection": eye, "view": eye} for i in range(frames)]}))
+    for n, k in ((name, frames), *extra):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=s=64x36:r=30:d={k / 30}", "-frames:v", str(k),
+                        "-pix_fmt", "yuv420p", str(d / f"{n}.mp4")], check=True)
+    return d
+
+
+def test_import_a_takes_folder(server, tmp_path):
+    """Import folder: the take's own video (not its side videos or a cut copy), with its camera linked, wherever in the
+    take you point; a folder of takes asks which; a plain video still opens; nonsense says what to pick."""
+    import os
+    from conftest import post
+    shots = tmp_path / "Shots"
+    a = _take_folder(shots / "VYPER1", name="final render", extra=(("VYPER1_players", 30), ("big cut", 90)))
+    for pick in (a, a / "depth", a / "depth" / "exr", shots):
+        _, r = post(server, "/api/import_folder", {"path": str(pick)})
+        assert r.get("linked") and r["name"] == "VYPER1" and not r["note"], (pick, r)
+        p = tmp_path / "lib" / r["folder"]
+        assert (p / "VYPER1.mp4").read_bytes() == (a / "final render.mp4").read_bytes()
+        _, s = post(server, "/api/scene", {"folder": r["folder"], "grab": r["grab"], "action": "load"})
+        assert s["scene"]["dolly"]["dir"] == str(a) and s["scene"]["dolly"]["frames"] == 30
+        assert not (p / "depth").exists()  # (the depth frames stay in the take)
+    b = _take_folder(shots / "SECOND", exr=False)
+    os.utime(b / "SECOND.mp4", (4e9, 4e9))
+    _, r = post(server, "/api/import_folder", {"path": f'"{shots}"'})
+    assert [t["name"] for t in r["takes"]] == ["SECOND", "VYPER1"]
+    _, r = post(server, "/api/import_folder", {"path": r["takes"][0]["dir"]})
+    assert r["linked"] and "EXR" in r["note"]
+    plain = tmp_path / "clips"
+    plain.mkdir()
+    (plain / "run.mp4").write_bytes((b / "SECOND.mp4").read_bytes())
+    _, r = post(server, "/api/import_folder", {"path": str(plain)})
+    assert not r["linked"] and "No Dolly camera" in r["note"]
+    (tmp_path / "empty").mkdir()
+    for bad in (str(tmp_path / "empty"), str(tmp_path / "gone"), "", "relative", None):
+        code, r = post(server, "/api/import_folder", {"path": bad})
+        assert code == 400 and r["error"], bad

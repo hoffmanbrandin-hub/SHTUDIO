@@ -35,6 +35,25 @@ try {
   const st = await launcher.evaluate(() => fetch("/api/state").then((r) => r.json()));
   ok("finds its own ffmpeg", st.ffmpeg);
 
+  // Import folder: the folder picker's answer -> a project with the take's camera linked, in its own window
+  {
+    const take = path.join(tmp, "Shots", "TAKE1");
+    fs.mkdirSync(path.join(take, "depth", "exr"), { recursive: true });
+    const one = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    fs.writeFileSync(path.join(take, "depth", "camera.json"), JSON.stringify({ format: "deadlock-dolly-camera", version: 1, width: 320, height: 180, complete: true,
+      records: Array.from({ length: 30 }, (_, frame) => ({ frame, state: "complete", replay_time: frame / 30, projection: one, view: one })) }));
+    const ff = exe ? path.join(path.dirname(path.resolve(exe)), "resources", "runtime", "ffmpeg", "bin", "ffmpeg.exe") : "ffmpeg";
+    const enc = spawnSync(ff, ["-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=30:d=1", "-pix_fmt", "yuv420p", path.join(take, "TAKE1.mp4")]);
+    if (enc.status !== 0) console.log("clip:", String(enc.error || enc.stderr));
+    await app.evaluate(({ dialog }, dir) => void (dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] })), take);
+    const opened = app.waitForEvent("window");
+    await launcher.click("#impbtn");
+    const w = await opened;
+    await w.waitForFunction(() => window.studioTest?.ready(), null, { timeout: 60000 });
+    ok("imports a take's folder with its camera", (await w.evaluate(() => window.studioTest.scene().dolly))?.dir === take);
+    await w.close();
+  }
+
   // New blank project: asks for a name (our own prompt window), then opens the Studio in a window
   const asked = app.waitForEvent("window");
   launcher.click('.tile[data-size="1920x1080"]').catch(() => {});

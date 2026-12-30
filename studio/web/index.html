@@ -31,6 +31,9 @@
         <button class="tile big" id="upbtn" type="button" title="Pick a video (or drop one anywhere on this window): it opens in its own window to draw over">
           <span class="pv film"></span><b>New from video</b><span>Pick or drop a recording</span>
         </button>
+        <button class="tile" id="impbtn" type="button" title="Pick a Dolly take's folder (or drop it on this window): the video, camera and depth are found and linked for you">
+          <span class="pv film"></span><b>Import folder</b><span>A Dolly take, all linked</span>
+        </button>
         <button class="tile" type="button" data-size="1920x1080"><span class="pv" style="aspect-ratio: 16/9"></span><b>Widescreen</b><span>1920 × 1080 · 16:9</span></button>
         <button class="tile" type="button" data-size="1080x1920"><span class="pv" style="aspect-ratio: 9/16"></span><b>Shorts / Reels</b><span>1080 × 1920 · 9:16</span></button>
         <button class="tile" type="button" data-size="1080x1080"><span class="pv" style="aspect-ratio: 1"></span><b>Square</b><span>1080 × 1080 · 1:1</span></button>
@@ -40,6 +43,7 @@
       <p class="blankhint">The four sizes start a <b>blank</b> project (no video).</p>
       <input type="file" id="upfile" accept="video/*,.mkv" hidden />
       <div id="upmsg" class="msg" role="status"></div>
+      <div id="takes" class="takes" hidden></div>
 
       <div class="projhead">
         <h2>Projects <span id="count"></span></h2>
@@ -49,20 +53,20 @@
         </div>
         <input id="q" type="search" placeholder="Search projects…  ( / )" spellcheck="false" autocomplete="off" />
       </div>
-      <div id="lib"><p class="empty">No projects yet. Press <b>New from video</b> (or drop a video on this window) to draw over a recording, or pick a size for a blank one.</p></div>
+      <div id="lib"><p class="empty">No projects yet. Press <b>Import folder</b> for a Dolly take or <b>New from video</b> for any recording (or drop either on this window) to draw over a recording, or pick a size for a blank one.</p></div>
     </main>
     <dialog id="startdlg">
       <h2>Start here</h2>
       <p>Learn one path first: a Dolly take with one line stuck to a wall, sent to CapCut. Everything else builds on it.</p>
       <ol>
         <li><b>Export the take in Dolly</b> with Depth master and EXR sequence ticked.</li>
-        <li><b>New from video</b>: pick the take's own mp4, uncut. Its camera and depth are found by themselves.</li>
+        <li><b>Import folder</b>: pick the take's folder. Its video, camera and depth are found and linked by themselves.</li>
         <li><b>Follow the Start here window</b> that opens in the project. It ticks off each step as you do it: split shots, place a surface, draw on it, animate it, send it to CapCut.</li>
         <li><b>Then Shtudio Sounds</b>, for effects on the hits, and <b>Shtudio Scout</b> when you need the next idea.</li>
       </ol>
       <button type="button" id="startok">Got it</button>
     </dialog>
-    <div id="drop" hidden><div>Drop the video: it opens as a new project</div></div>
+    <div id="drop" hidden><div>Drop a video or a take's folder: it opens as a new project</div></div>
     <script src="/static/app.js"></script>
   </body>
 </html>

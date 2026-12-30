@@ -134,6 +134,16 @@ ipcMain.on("prompt", (e, message, value) => {
   w.loadFile(path.join(__dirname, "prompt.html"));
 });
 
+// ---- Import folder: the normal Windows folder picker, starting where Dolly saves its takes
+ipcMain.handle("pick-folder", async (e) => {
+  if (!ours(e.senderFrame.url)) return null;
+  const shots = path.join(app.getPath("documents"), "DeadlockDolly", "Shots");
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
+    title: "Pick the Dolly take's folder", buttonLabel: "Import", properties: ["openDirectory"], ...(fs.existsSync(shots) ? { defaultPath: shots } : {}),
+  });
+  return r.canceled ? null : r.filePaths[0];
+});
+
 // ---- dragging a sound out of Sounds drops the real file (CapCut's timeline, Explorer, the desktop)
 ipcMain.on("drag-sound", async (e, key) => {
   if (!ours(e.senderFrame.url)) return;

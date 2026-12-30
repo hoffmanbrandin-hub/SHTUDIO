@@ -71,6 +71,49 @@ async function newShot() {
   if (r.error) return toast("⚠ " + esc(r.error));
   goShot(r.grab);
 }
+// Right-click a shot ▸ Split: each part becomes its own shot, with the drawings and trackers that show in it
+async function splitShot(at) {
+  if (busyRendering()) return toast("A render or export is running: wait for it to finish first.");
+  if (at.length > 1 || S.layers.length || (S.tracks || []).length) {
+    const list = at.map((t) => fmtSrc(t)).slice(0, 12).join(", ") + (at.length > 12 ? "…" : "");
+    if (!confirm(`Split this shot into ${at.length + 1} at ${list}? Each part keeps the drawings and trackers that show in it. The scene is saved and reloads (Versions can go back; Ctrl+Z can't).`)) return;
+  }
+  toast("Splitting…", 0);
+  const r = await post("/api/scene", { action: "shot_split", at, scene: S });
+  if (r.error) return toast("⚠ " + esc(r.error), 6000);
+  dirty = false;
+  store.set("vg-said", `✂ Split into ${r.made.length + 1} shots. They're in the strip at the top: click one to open it.`);
+  location.reload();
+}
+function splitAtTimes() {
+  const v = prompt("Split this shot at what time? Seconds or m:ss, on this shot's timeline.\nSeveral: put commas between them, like 4.6, 12.5, 20", fmtSrc(T));
+  if (!v?.trim()) return;
+  const ts = v.split(",").filter((x) => x.trim()).map(parseSrc);
+  if (ts.some((t) => !isFinite(t) || t <= 0 || t >= S.duration)) return toast(`⚠ Type times inside this shot (0 to ${fmtSrc(S.duration)}), like 4.6 or 0:04.60.`, 6000);
+  splitShot(ts.map((t) => video.start + footT(t)));
+}
+async function splitAtCuts() {
+  toast("Looking for camera cuts…", 0);
+  const r = await post("/api/scene", { action: "shot_cuts", scene: S });
+  if (r.error) return toast("⚠ " + esc(r.error), 6000);
+  if (!r.cuts.length) return toast("No camera cuts found in this shot.");
+  $("toast").hidden = true;
+  splitShot(r.cuts);
+}
+function shotMenu(e, grab) {
+  const cur = grab === GRAB;
+  ctxMenu(e, cur
+    ? [
+        [`Split at the playhead (${fmtSrc(T)})`, "", footT(T) > 0.1 && playheadSrc() < video.end - 0.1 && (() => splitShot([playheadSrc()]))],
+        ["Split at a time…", "", splitAtTimes],
+        ["Split at every camera cut", "", splitAtCuts],
+        "-",
+        ["Rename or trim…", "F8", () => openShots()],
+      ]
+    : [["Open this shot", "", () => goShot(grab)], ["Open it first to split it", "", null]]);
+}
+const said = store.get("vg-said"); // (a message from before the page reloaded)
+if (said) store.set("vg-said", ""), setTimeout(() => toast(said, 7000), 1200);
 const playheadSrc = () => video.start + footT(T); // the footage moment on screen, in the video's own time
 $("sh-in-ph").onclick = () => (($("sh-in").value = fmtSrc(playheadSrc())), shotLen());
 $("sh-out-ph").onclick = () => (($("sh-out").value = fmtSrc(playheadSrc())), shotLen());
@@ -129,8 +172,8 @@ $("hr-go").onclick = () => {
 
 // What's new: shown once after an update (not to automated test browsers)
 try {
-  if (!navigator.webdriver && store.get("vg-whatsnew") !== "2026-12-26f") {
-    store.set("vg-whatsnew", "2026-12-26f");
-    setTimeout(() => $("whatsnew").showModal(), 900);
+  if (!navigator.webdriver && store.get("vg-whatsnew") !== "2026-12-30") {
+    store.set("vg-whatsnew", "2026-12-30");
+    if (store.get("vg-start")) setTimeout(() => $("whatsnew").showModal(), 900); // (the first time, Start here opens instead)
   }
 } catch {}

@@ -689,6 +689,9 @@ def clean(scene, grab_dir):
                 c["loopfx"]["seed"] = str(lp["seed"])[:40]
         if L.get("follow_ref") is not None:  # the moment it was pinned to a surface tracker (it looks as it did then)
             c["follow_ref"] = round(_num(L["follow_ref"], 0, 600), 4)
+        q = L.get("follow_quad")  # pinned at a moment that's now in another shot: where the surface's corners were then
+        if isinstance(q, list) and len(q) == 8 and all(isinstance(v, (int, float)) for v in q):
+            c["follow_quad"] = [round(_num(v, -1e6, 1e6), 4) for v in q]
         if L.get("parent") and isinstance(L.get("parent_m"), list) and len(L["parent_m"]) == 6:
             c["parent"] = re.sub(r"[^A-Za-z0-9_-]", "", str(L["parent"]))[:16]
             c["parent_m"] = [_num(v, -1e6, 1e6) for v in L["parent_m"]]
@@ -1747,19 +1750,175 @@ def add_shot_sound(grab_dir, sc, mp4):
 
 
 # ------------------------------------------------------------------ shots (one video, several Studio scenes)
-def _slice_track_data(k, cut, result_file=False):
-    """Drop the first `cut` frames of a tracker's per-frame results (in the scene's tracker or its result file).
+def _slice_track_data(k, cut, stop=None, result_file=False):
+    """Keep only frames cut..stop of a tracker's per-frame results (in the scene's tracker or its result file).
     ("corners" is per-frame only in a result file: in the scene it's the 4 corners the tracker was placed with.)"""
     for key in ("plane", "quality") + (("corners",) if result_file else ()):
         if isinstance(k.get(key), list):
-            k[key] = k[key][cut:]
+            k[key] = k[key][cut:stop]
     m = k.get("motion")
     if isinstance(m, dict):
-        k["motion"] = {n: v[cut:] for n, v in m.items() if isinstance(v, list)} or None
+        k["motion"] = {n: v[cut:stop] for n, v in m.items() if isinstance(v, list)} or None
         if k["motion"] and not k["motion"].get("zoom_pct"):
             k["motion"] = None
     if isinstance(k.get("paths"), list):
-        k["paths"] = [p[cut:] if isinstance(p, list) else p for p in k["paths"]]
+        k["paths"] = [p[cut:stop] if isinstance(p, list) else p for p in k["paths"]]
+
+
+def _hold_pins(sc, lo, hi):
+    """Before the footage outside lo..hi is cut away: a surface tracker placed out there is described by its corners
+    at the nearest kept frame, and a layer pinned out there remembers the surface as it was (follow_quad), so
+    everything still looks exactly the same."""
+    fps, tracks = sc["fps"], {k["id"]: k for k in sc.get("tracks") or [] if k.get("plane")}
+
+    def quad(k, t):
+        f = k["plane"][max(0, min(len(k["plane"]) - 1, int(round((t - k["start"]) * fps))))]
+        return f[:8] if len(f) < 9 or f[8] > 0 else None  # (None: behind the camera then)
+
+    for L in sc["layers"]:
+        k = tracks.get(L.get("follow"))
+        if k and not L.get("follow_quad"):
+            r = foot_t(sc, L["follow_ref"]) if L.get("follow_ref") is not None else k.get("ref") or 0
+            q = quad(k, r) if not lo - 1e-6 <= r <= hi + 1e-6 else None
+            if q:
+                L["follow_quad"] = list(q)
+    for k in tracks.values():
+        r = k.get("ref") or 0
+        if not lo - 1e-6 <= r <= hi + 1e-6:
+            r = min(max(r, lo, k["start"]), hi, k["end"])
+            q = quad(k, r)
+            if q:
+                k["corners"], k["ref"] = [list(q[i:i + 2]) for i in (0, 2, 4, 6)], round(r, 4)
+
+
+def cut_tail(grab_dir, sc, length):
+    """The footage after `length` seconds taken off the end (a split's first part): freeze frames, Speed sections,
+    markers and tracker results out there go too. Returns the scene (not saved)."""
+    fps, end = sc["fps"], scene_t(sc, length)
+    _hold_pins(sc, 0, length)
+    off, fz = 0.0, []
+    for f in sc.get("freezes") or []:
+        if f["at"] - off < retimed(sc, length) - 1e-9:
+            fz.append(f)
+        off += f["dur"]
+    sc["freezes"] = fz
+    rt = sc.get("retime")
+    if rt:
+        n = sum(1 for x in rt["splits"] if x < length - 0.01)
+        sc["retime"] = _clean_retime(dict(rt, splits=rt["splits"][:n], speeds=rt["speeds"][:n + 1], eases=rt["eases"][:n]))
+        if not sc["retime"]:
+            sc.pop("retime")
+    if sc.get("markers"):
+        sc["markers"] = [m for m in sc["markers"] if m.get("beat") or m["t"] < end - 1e-6]
+    keep = []
+    for k in sc.get("tracks") or []:
+        f = Path(grab_dir) / "tracks" / f"{k['id']}.json"
+        if k["start"] >= length:
+            f.unlink(missing_ok=True)
+            continue
+        if k["end"] > length:
+            k["end"] = round(length, 4)
+            if k.get("ref") is not None:
+                k["ref"] = min(k["ref"], k["end"])
+            n = int(round((k["end"] - k["start"]) * fps)) + 1
+            _slice_track_data(k, 0, n)
+            if k.get("anchors"):
+                k["anchors"] = {a: v for a, v in k["anchors"].items() if int(a) <= length * fps}
+            res = _read(f)
+            if isinstance(res, dict):
+                res["end"] = k["end"]
+                _slice_track_data(res, 0, n, result_file=True)
+                _write(f, res)
+        keep.append(k)
+    sc["tracks"] = keep
+    ids = {k["id"] for k in keep}
+    for L in sc["layers"]:
+        if L.get("follow") not in (None, "", "camera") and L["follow"] not in ids:
+            L["follow"] = None
+            L.pop("follow_ref", None), L.pop("follow_quad", None)
+    sc["duration"] = round(retimed(sc, length) + sum(f["dur"] for f in fz), 4)
+    return sc
+
+
+def shot_part(grab_dir, sc, a, b, length):
+    """Footage a..b of a shot `length` seconds long, as its own scene: only the layers that show in it (split shots).
+    grab_dir is the part's own folder: its tracker results are cut to match. Returns the scene (not saved)."""
+    ta, tb = scene_t(sc, a), scene_t(sc, b)
+    last = b >= length - 1e-6
+
+    def shows(L):
+        start = L["in"] if L.get("in") is not None else (L.get("draw") or {}).get("start") or 0
+        return (last or start < tb - 1e-6) and (a <= 0 or L.get("out") is None or L["out"] > ta + 1e-6)
+
+    Ls = sc["layers"]
+    keep = {L["id"] for L in Ls if L.get("matte") or shows(L)}
+    for i in range(len(Ls) - 1, 0, -1):  # (what a kept layer is clipped to, or moves with, stays with it)
+        if Ls[i]["id"] in keep and Ls[i].get("clip"):
+            keep.add(Ls[i - 1]["id"])
+    by = {L["id"]: L for L in Ls}
+    for i in list(keep):
+        while (i := by[i].get("parent")) in by and i not in keep:
+            keep.add(i)
+    sc["layers"] = [L for L in Ls if L["id"] in keep]
+    if not last:
+        cut_tail(grab_dir, sc, b)
+    audio = sc.get("audio") or {}
+    if a > 0:
+        shift_footage(grab_dir, sc, a, b - a)
+        audio["fade_in"] = 0
+        if audio.get("music"):  # the song carries on from where the part before it left off, with its beats
+            audio["music"]["start_at"] = round((audio["music"].get("start_at") or 0) + ta, 4)
+        if sc.get("markers"):
+            sc["markers"] = [m for m in (dict(m, t=round(m["t"] - ta, 4)) if m.get("beat") else m for m in sc["markers"]) if m["t"] >= 0]
+    if not last:
+        audio["fade_out"] = 0
+        if sc.get("markers"):
+            sc["markers"] = [m for m in sc["markers"] if m["t"] < sc["duration"]]
+    return sc
+
+
+NOT_IN_SPLIT = {"scene.json", "scene.autosave.json", "grab.json", "thumb.jpg", "scene", "scene_history"}  # (made again for each shot)
+
+
+def split_shot(grab_dir, sc, times):
+    """Cut a shot into several at these moments of the video (seconds in the video file). The shot keeps the first
+    part; the others become new shots with their own copy of the layers, pictures and trackers that show in them.
+    Returns the new shots' folder names."""
+    gdir = Path(grab_dir)
+    meta = _read(gdir / "grab.json") or {}
+    s, e, fps = float(meta["start"]), float(meta["end"]), float(meta.get("fps") or sc["fps"])
+    cuts = []
+    for t in sorted({round(round((float(t) - s) * fps) / fps, 4) for t in times}):  # (on a frame)
+        if t - (cuts[-1] if cuts else 0) >= 0.1 and e - s - t >= 0.1:
+            cuts.append(t)
+    if not cuts:
+        raise ValueError("Pick a time inside the shot (at least 0.1 s from either end).")
+    if len(cuts) > 60:
+        raise ValueError("That's more than 60 cuts: split it in a few goes.")
+    L = e - s
+    edges = [0.0, *cuts, L]
+    name = str(meta.get("name") or "")
+    made = []
+    try:
+        for i in range(1, len(edges) - 1):  # the new shots first: grab.json last, so a half-made one is never a shot
+            g = gdir.parent / f"shot-{new_id()[:6]}"
+            made.append(g)
+            shutil.copytree(gdir, g, ignore=lambda d, names: [n for n in names if (Path(d) == gdir and n in NOT_IN_SPLIT)
+                                                              or Path(d, n).is_symlink()])
+            part = shot_part(g, json.loads(json.dumps(sc)), edges[i], edges[i + 1], L)
+            save(g, clean(part, g))
+        first = shot_part(gdir, json.loads(json.dumps(sc)), 0, edges[1], L)
+    except Exception:
+        for g in made:
+            shutil.rmtree(g, ignore_errors=True)
+        raise
+    save(gdir, clean(first, gdir))
+    for i, g in enumerate(made, 1):
+        m = {k: meta[k] for k in ("video", "fps", "width", "height", "mode") if k in meta}
+        _write(g / "grab.json", {**m, "start": round(s + edges[i], 4), "end": round(s + edges[i + 1], 4),
+                                 "name": f"{name} {i + 1}"[:60] if name else ""})
+    _write(gdir / "grab.json", dict(meta, end=round(s + edges[1], 4)))
+    return [g.name for g in made]
 
 
 def shift_footage(grab_dir, sc, d, length):
@@ -1771,6 +1930,8 @@ def shift_footage(grab_dir, sc, d, length):
     # scene time moves by where footage `d` first shows (freezes in the cut-away part go with it); trackers and
     # footage move by d itself
     ts = scene_t(sc, d) if d > 0 else retimed(sc, d)
+    if d > 0:
+        _hold_pins(sc, d, float("inf"))
     rd = retimed(sc, d)
     fz, off = [], 0.0
     for f in sc.get("freezes") or []:
@@ -1833,7 +1994,7 @@ def shift_footage(grab_dir, sc, d, length):
     for L in sc["layers"]:
         if L.get("follow") in gone:
             L["follow"] = None
-            L.pop("follow_ref", None)
+            L.pop("follow_ref", None), L.pop("follow_quad", None)
     sc["duration"] = round(retimed(sc, length) + sum(f["dur"] for f in sc.get("freezes") or []), 4)
     return sc
 

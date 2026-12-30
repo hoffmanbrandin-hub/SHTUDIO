@@ -1034,3 +1034,29 @@ def _track_surface(head, it, corners_pct, ref, anchors, on_progress, n_frames):
     pct = pts / sc
     return {"corners": [[round(float(v), 4) for v in p.ravel()] for p in pct],
             "quality": [round(q, 3) for _, q, _ in res], "lost": sum(1 for *_, ok in res if not ok)}
+
+
+def picture_cuts(video, start=0.0, end=None):
+    """Hard cuts in a video (for footage without a Dolly camera): the moments, in the video's own seconds, where one
+    frame to the next changes far more than the frames around it."""
+    import subprocess
+    w, h = 64, 36
+    cap = cv2.VideoCapture(str(video))
+    fps = cap.get(cv2.CAP_PROP_FPS) or 60
+    cap.release()
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{start:.4f}", *(["-t", f"{end - start:.4f}"] if end else []),
+           "-i", str(video), "-an", "-vf", f"scale={w}:{h}:flags=area,format=gray", "-f", "rawvideo", "-"]
+    raw = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+    f = np.frombuffer(raw[:len(raw) // (w * h) * (w * h)], np.uint8).reshape(-1, w * h).astype(np.float32)
+    if len(f) < 3:
+        return []
+    d = np.abs(np.diff(f, axis=0)).mean(1)
+    f = f - f.mean(1, keepdims=True)
+    f /= np.linalg.norm(f, axis=1, keepdims=True) + 1e-6
+    alike = (f[1:] * f[:-1]).sum(1)
+    out = []
+    for i in range(len(d)):
+        near = np.r_[d[max(0, i - 5):i], d[i + 1:i + 6]]
+        if d[i] > 8 and d[i] > 3 * np.median(near) and alike[i] < 0.6 and (not out or i + 1 - out[-1] > 5):
+            out.append(i + 1)
+    return [round(start + i / fps, 4) for i in out]

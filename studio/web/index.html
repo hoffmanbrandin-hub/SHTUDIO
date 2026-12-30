@@ -12,6 +12,7 @@
       <div class="brand"><span class="logo">S</span><span>Shtudio</span></div>
       <a class="on" href="#">Projects</a>
       <a href="#" id="openroot" title="Every project is a folder in here">Open library folder</a>
+      <a href="#" id="starthere" title="What to learn first, and in what order">Start here</a>
       <h3>Apps</h3>
       <button type="button" class="app" id="app-sounds" data-app="sounds" title="Your sound-effect library, in its own window">
         <span class="ai">♪</span><span><b>Shtudio Sounds</b><small>Sound effects</small></span><i class="dot"></i>
@@ -50,6 +51,17 @@
       </div>
       <div id="lib"><p class="empty">No projects yet. Press <b>New from video</b> (or drop a video on this window) to draw over a recording, or pick a size for a blank one.</p></div>
     </main>
+    <dialog id="startdlg">
+      <h2>Start here</h2>
+      <p>Learn one path first: a Dolly take with one line stuck to a wall, sent to CapCut. Everything else builds on it.</p>
+      <ol>
+        <li><b>Export the take in Dolly</b> with Depth master and EXR sequence ticked.</li>
+        <li><b>New from video</b>: pick the take's own mp4, uncut. Its camera and depth are found by themselves.</li>
+        <li><b>Follow the Start here window</b> that opens in the project. It ticks off each step as you do it: split shots, place a surface, draw on it, animate it, send it to CapCut.</li>
+        <li><b>Then Shtudio Sounds</b>, for effects on the hits, and <b>Shtudio Scout</b> when you need the next idea.</li>
+      </ol>
+      <button type="button" id="startok">Got it</button>
+    </dialog>
     <div id="drop" hidden><div>Drop the video: it opens as a new project</div></div>
     <script src="/static/app.js"></script>
   </body>

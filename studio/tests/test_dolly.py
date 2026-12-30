@@ -260,3 +260,23 @@ def test_studio_dolly_link_and_place(server, tmp_path):
             await b.close()
 
     asyncio.run(main())
+
+
+def test_find_take_by_its_video(tmp_path):
+    """A video copied into a project finds the take it came from (same file next to depth/camera.json), not a
+    different video of the same size."""
+    import dolly
+    shots = tmp_path / "DeadlockDolly" / "Shots" / "Replay"
+    cam = {"format": "deadlock-dolly-camera", "version": 1, "width": 64, "height": 36, "complete": True, "records": [
+        {"frame": i, "state": "complete", "replay_time": i / 60, "projection": [1.0 * (a % 5 == 0) for a in range(16)],
+         "view": [1.0 * (a % 5 == 0) for a in range(16)]} for i in range(3)]}
+    for name, byte in (("other", b"a"), ("mine", b"b")):
+        (shots / name / "depth" / "exr").mkdir(parents=True)
+        (shots / name / "depth" / "camera.json").write_text(json.dumps(cam))
+        (shots / name / f"{name}.mp4").write_bytes(byte * 200000)
+    v = tmp_path / "copy.mp4"
+    v.write_bytes(b"b" * 200000)
+    r = dolly.find_take(v, [tmp_path])
+    assert r["dir"] == str(shots / "mine") and r["frames"] == 3 and r["exr"]
+    v.write_bytes(b"c" * 200000)
+    assert dolly.find_take(v, [tmp_path]) is None and dolly.find_take(tmp_path / "gone.mp4", [tmp_path]) is None

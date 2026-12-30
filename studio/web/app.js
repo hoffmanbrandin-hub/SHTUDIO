@@ -280,3 +280,9 @@ refresh().then(checkApps);
 setInterval(() => !document.hidden && refresh(), 3000);
 setInterval(() => !document.hidden && checkApps(), 15000);
 addEventListener("visibilitychange", () => !document.hidden && (refresh(), checkApps())); // (back from a project: saved times now)
+// Start here: opens by itself the first time (not in automated test browsers), then from the left bar
+$("starthere").onclick = (e) => (e.preventDefault(), $("startdlg").showModal());
+$("startok").onclick = () => $("startdlg").close();
+try {
+  if (!navigator.webdriver && !localStorage.getItem("vg-start-home")) localStorage.setItem("vg-start-home", "1"), $("startdlg").showModal();
+} catch {}

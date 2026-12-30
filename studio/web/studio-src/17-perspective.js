@@ -84,6 +84,11 @@ function planeHAt(k, t) {
 // surface from there
 function surfaceH(L, t) {
   const k = trackById(L.follow);
+  if (L.follow_quad && k.plane?.length) { // (pinned at a moment that's in another shot now: where its corners were then)
+    const q = L.follow_quad, src = pxPts(k.corners);
+    const Hr = hFrom4(src, pxPts([[q[0], q[1]], [q[2], q[3]], [q[4], q[5]], [q[6], q[7]]]));
+    return hMul(planeHAt(k, t), hInv(hW(Hr, src[0]) > 0 ? Hr : Hr.map((v) => -v))); // (it was in front of the camera then)
+  }
   const r = L.follow_ref ?? sceneT(k.ref);
   return hMul(planeHAt(k, t), hInv(planeHAt(k, r)));
 }

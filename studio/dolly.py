@@ -16,6 +16,7 @@ x = (ndc_x + 1)/2·width, y = (1 - ndc_y)/2·height, in the depth master's size 
 different colour size with the same shape doesn't matter).
 """
 import json
+import os
 import struct
 import zlib
 from pathlib import Path
@@ -269,15 +270,95 @@ def link_info(path):
             "exr": t["exr"] is not None, "complete": t["complete"]}
 
 
+def take_roots():
+    """Where Dolly saves takes on this PC, and Videos."""
+    h = Path.home()
+    docs = [h / "Documents", *sorted(h.glob("OneDrive*/Documents"))]
+    return [p for p in [*(d / "DeadlockDolly" for d in docs), h / "Videos"] if p.is_dir()]
+
+
+def _ends(f):
+    with open(f, "rb") as h:
+        a = h.read(65536)
+        h.seek(max(0, f.stat().st_size - 65536))
+        return a + h.read()
+
+
+def find_take(video, roots=None, depth=5, limit=20000):
+    """The Dolly take this video came from: the same file (size and content) next to a depth/camera.json, in Dolly's
+    own folder or Videos. -> link_info(), or None. Only folder listings are read, so it takes well under a second."""
+    video = Path(video)
+    try:
+        size = video.stat().st_size
+    except OSError:
+        return None
+    todo, seen = [(r, 0) for r in (roots if roots is not None else take_roots())], 0
+    while todo and seen < limit:
+        d, lv = todo.pop(0)
+        try:
+            items = list(os.scandir(d))
+        except OSError:
+            continue
+        names = {x.name for x in items}
+        for x in items:
+            seen += 1
+            try:
+                if x.is_dir(follow_symlinks=False):
+                    if lv < depth and x.name not in ("exr", "world", "node_modules") and not x.name.startswith("."):
+                        todo.append((Path(x.path), lv + 1))
+                elif "depth" in names and x.name.lower().endswith((".mp4", ".mov", ".mkv")) and x.stat().st_size == size:
+                    if (Path(d) / "depth" / "camera.json").is_file() and _ends(Path(x.path)) == _ends(video):
+                        return link_info(d)
+            except (OSError, DollyError):
+                continue
+    return None
+
+
+def camera_cuts(path, vfps, vstart=0.0):
+    """Hard cuts in the take's camera (one frame to the next it jumps far more than it was moving): footage seconds."""
+    t = load(path)
+    pos, look, fr = [], [], []
+    for i, v in enumerate(t["views"]):
+        if v is not None:
+            V = np.asarray(v, float)
+            pos.append(-V[:3, :3].T @ V[:3, 3] if abs(V[3, 3] - 1) < 1e-6 and np.allclose(V[3, :3], 0) else -V[:3, :3] @ V[3, :3])
+            look.append(V[:3, :3])
+            fr.append(i)
+    if len(fr) < 3:
+        return []
+    step = np.linalg.norm(np.diff(np.array(pos), axis=0), axis=1)
+    R = np.array(look)
+    turn = np.degrees(np.arccos(np.clip((np.einsum("nij,nij->n", R[1:], R[:-1]) - 1) / 2, -1, 1)))
+    out = []
+    for i in range(len(step)):
+        near = [j for j in range(max(0, i - 4), min(len(step), i + 5)) if j != i]
+        ms, mt = float(np.median(step[near])), float(np.median(turn[near]))
+        if (step[i] > 15 and step[i] > 4 * ms + 5) or (turn[i] > 5 and turn[i] > 4 * mt + 2):
+            out.append(round(fr[i + 1] / vfps - vstart, 4))
+    return out
+
+
 # ------------------------------------------------------------------ timing (the Speed window)
-def _project_keys(take_dir):
+def _project_keys(take_dir, span=0):
     """Camera key times (replay seconds) from the take's Dolly project, if one was saved with it:
     project/<name>.dolly.json (Export ▸ Save project copy), a .dolly.json beside it, or a shot.json that is a
     project (a .dlypack's). -> (times, file name) or ([], None). The native timing sidecar (shot.json /
     <video>.shot.json, format deadlock-dolly-shot) has no camera keys, so it's skipped."""
     d = Path(take_dir)
     cands = sorted((d / "project").glob("*.dolly.json")) + sorted(d.glob("*.dolly.json")) + [d / "shot.json"]
-    for f in cands:
+    # Dolly keeps the project next to its takes, under any name: the one whose last key is where the take ends
+    beside = []
+    for f in sorted(d.parent.glob("*.json"))[:40] if span else []:
+        try:
+            p = json.loads(f.read_text(encoding="utf-8")) if f.stat().st_size < 5e6 else None
+            if p.get("format") == "deadlock-dolly":
+                ks = [float(k["time"]) for k in p["keyframes"]]
+                off = abs((max(ks) - min(ks)) - span)
+                if off < max(0.25, 0.02 * span):
+                    beside.append((off, f))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    for f in cands + [f for _, f in sorted(beside)]:
         try:
             p = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -309,7 +390,7 @@ def timing(path, vfps, vstart=0.0):
         rate = float((rt[-1] - rt[0]) / span)
         out["rate"] = round(rate, 4) if 0.01 <= rate <= 10 else None
     take_dir = t["file"].parent.parent if t["file"].parent.name == "depth" else t["file"].parent
-    keys_abs, keys_rel, src = _project_keys(take_dir)
+    keys_abs, keys_rel, src = _project_keys(take_dir, float(rt[-1] - rt[0]))
     if keys_abs:
         # the camera's replay_time may count from the demo's start or from the shot's: use whichever fits
         for ks in (keys_abs, keys_rel, [k - keys_rel[0] + rt[0] for k in keys_rel]):

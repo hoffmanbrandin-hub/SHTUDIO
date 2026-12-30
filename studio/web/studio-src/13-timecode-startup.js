@@ -70,6 +70,7 @@ $("tc").onclick = () => {
     userStyles = r.styles || {};
     renderProps();
   });
+  if (!r.unsaved) findDolly();
   if (r.unsaved)
     toast(
       `Found unsaved work from ${clock(r.unsaved.time)} (${r.unsaved.layers} layers). <a href="#" id="rec-yes">Recover it</a><a href="#" id="rec-no">Keep the saved version</a>`,

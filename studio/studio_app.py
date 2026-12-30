@@ -571,6 +571,28 @@ class Handler(BaseHTTPRequestHandler):
             scene._write(g / "grab.json", {**{k: meta[k] for k in ("video", "fps", "width", "height", "mode")},
                                            "start": a, "end": b, "name": name})  # (whole, never half-written)
             return {"grab": g.name, "shots": scene.list_shots(folder, g.name)}
+        if action == "shot_cuts":  # where the picture cuts: from the Dolly camera, else from the picture itself
+            d = (data.get("scene") or {}).get("dolly")
+            a, b = float(meta.get("start") or 0), float(meta.get("end") or 0)
+            if d:
+                import dolly
+                cuts = dolly.camera_cuts(d["dir"], float(meta.get("fps") or 60))
+            else:
+                import vision
+                cuts = vision.picture_cuts(folder / meta["video"], a, b)
+            return {"cuts": [c for c in cuts if a + 0.1 <= c <= b - 0.1]}
+        if action == "shot_split":
+            with JOBS_LOCK:
+                busy = str(gdir) in BUSY
+            if busy or renderer.session_for(gdir):
+                raise ValueError("This shot is rendering or tracking: wait for it to finish, then split.")
+            at = data.get("at") if isinstance(data.get("at"), list) else [data.get("at")]
+            if not at or not all(isinstance(t, (int, float)) for t in at):
+                raise ValueError("Type the time to split at, like 4.6 (seconds).")
+            with scene._folder_lock(gdir):
+                sc = scene.clean(data["scene"], gdir) if data.get("scene") else scene.load(gdir) or scene.blank(gdir)
+                made = scene.split_shot(gdir, sc, at)
+            return {"made": made, "shots": scene.list_shots(folder, gdir.name)}
         if action == "shot_trim":
             # a render or tracker running on this shot works from its old In / Out (its frames, sound and tracker
             # results would land in the wrong place): wait for it
@@ -862,8 +884,13 @@ class Handler(BaseHTTPRequestHandler):
                         job["result"] = scene.hero_layer(gdir, take, on_progress=lambda f: job.update(percent=int(f * 100)), **args)
                         return f"{job['result']['seq']['n']} frames"
                     return self._json({"job": background_job(f"Studio heroes {gdir.name}", fn)})
-                if action in ("shots", "shot_new", "shot_trim"):
+                if action in ("shots", "shot_new", "shot_trim", "shot_split", "shot_cuts"):
                     return self._json(self._shots(gdir, action, data))
+                if action == "dolly_find":  # the take this project's video was copied from, if it's on this PC
+                    import dolly
+                    v = scene.video_footage(gdir)
+                    info = dolly.find_take(gdir.parent.parent / v["file"]) if v else None
+                    return self._json({**info, "name": Path(info["dir"]).name} if info else {"none": True})
                 if action == "dolly_link":  # check a Dolly take before the page links it to the scene
                     import dolly
                     try:

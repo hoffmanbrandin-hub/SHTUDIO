@@ -473,3 +473,8 @@ h2 span {
     grid-row: span 2;
   }
 }
+#startdlg { max-width: 520px; padding: 22px 26px; background: #151816; color: inherit; border: 1px solid #ffffff22; border-radius: 10px; line-height: 1.5; }
+#startdlg::backdrop { background: #000a; }
+#startdlg h2 { margin: 0 0 6px; }
+#startdlg li { margin: 0 0 8px; }
+#startok { margin-top: 6px; padding: 8px 18px; border: 0; border-radius: 6px; background: #34c172; color: #0a0b0a; font-weight: 700; cursor: pointer; }

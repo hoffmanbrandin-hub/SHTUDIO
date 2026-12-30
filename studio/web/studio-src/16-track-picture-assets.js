@@ -62,6 +62,12 @@ function syncTrackBar() {
   $("tp-attach").hidden = !P.editing;
   $("tp-draw").hidden = !P.editing || !trackById(P.editing)?.plane;
   $("tp-del").hidden = !P.editing;
+  $("tp-src").hidden = P.mode !== "surface" || !video;
+  $("tp-src").textContent = dl ? "🎥 Dolly camera · exact" : "👁 Picture only · may slip";
+  $("tp-src").title = dl
+    ? `Using the depth and camera from “${S.dolly.name || S.dolly.dir}”. Click to unlink.`
+    : "No Dolly take is linked, so it follows what the picture looks like. Click to link the take (the folder with depth\\camera.json).";
+  $("tp-src").classList.toggle("exact", !!dl);
   $("tp-hint").textContent = dl
     ? P.editing
       ? "On the Dolly camera: exact on every frame, nothing to fix. To move it, drag the corners on any frame and Re-place here. Delete key removes it."
@@ -78,6 +84,7 @@ function endTrackPick() {
   if (tool === "track") setTool("select");
   draw();
 }
+$("tp-src").onclick = () => linkDolly();
 $("tp-mode").onchange = () => {
   if (!trackPick) return;
   trackPick.mode = $("tp-mode").value;

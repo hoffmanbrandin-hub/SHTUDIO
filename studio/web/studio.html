@@ -86,6 +86,7 @@
         <select id="tp-mode" title="Surface: 4 corners on something flat (walls, windows, signs, screens), followed in full perspective: best for pinning things to walls. 2 points: position, turn and size. 1 point: position only.">
           <option value="surface">Surface · 4 corners (walls)</option><option value="two">2 points</option><option value="one">1 point</option></select>
         <label id="tp-size-l" title="How big an area each point looks at">Feature <input id="tp-size" type="range" min="1" max="8" step="0.5" value="3" /></label>
+        <button id="tp-src" type="button" class="tpsrc" hidden></button>
         <span class="hint" id="tp-hint"></span>
         <button id="tp-go" class="go" type="button" disabled>⌖ Track</button>
         <button id="tp-draw" type="button" title="Draw, add shapes or text straight onto this surface: they stick to it in perspective" hidden>✎ Draw on it</button>
@@ -266,13 +267,15 @@
     <dialog id="whatsnew">
       <h3>What's new</h3>
       <div class="wn">
+        <p><b>Split shots</b>: right-click a shot in the strip at the top. Split it where the playhead is, at times you type, or at every camera cut. Each part becomes its own shot with the drawings and trackers that show in it.</p>
+        <p><b>Dolly takes link themselves</b>: open a take's video and its camera and depth are found on this PC, so walls sit exactly. The Track tool now says whether it's on the Dolly camera or only following the picture.</p>
+        <p><b>Start here</b> (Help menu): the steps to learn first, ticked off as you do them.</p>
         <p><b>Speed window</b> (<kbd>Shift+S</kbd>, Window ▸ Speed): link a Dolly take and the footage is split at its camera keys (Cam 1, Cam 2… also put on the timeline as markers). Give each section its own speed (0.25x / 0.5x / 1x / 2x or type one), with a jump or a ramp between them. Speeds are in game time: a take exported at 0.5x gets a one-click <b>Play at real speed</b>. Drawings, trackers, freezes and exports (finished video, CapCut) follow the new timing; it warns where you'd need to re-record slower in Dolly for smooth slow motion. <kbd>Ctrl+Z</kbd> undoes.</p>
         <p><b>VidGrab is now Shtudio</b>: new name, dark green / grey / black colours, and a launcher (like CapCut's project picker): your projects with a picture of each, <b>New from video</b>, <b>New blank</b>, search, and buttons that open <b>Shtudio Sounds</b> and <b>Shtudio Scout</b> in their own windows. <b>start-shtudio.bat</b> (in the main folder) starts all three at once. Your projects, settings and folders are unchanged.</p>
-        <p><b>Windows</b>: Settings (<kbd>F2</kbd>), FX &amp; Assets (<kbd>F3</kbd>: callouts, text animations, exits &amp; loops, effects, icons, styles; search, favourites, double-click or drag to apply), Graph (<kbd>F4</kbd>: keyframes and ease curves), Tracking (<kbd>F7</kbd>), Shots (<kbd>F8</kbd>), Export (<kbd>Ctrl+M</kbd>). Dock them left or right, float them, or pop them out onto a second screen. Window menu ▸ Reset window layout puts them back.</p>
-        <p><b>Tidier menus</b>: keyframes, Record motion, freeze frames and markers are in the new <b>Animation</b> menu; Layer effects, Spotlight, Heroes from Dolly and Assets are in the new <b>Effects</b> menu. Help ▸ Keyboard shortcuts lists them all.</p>
-        
         <details>
           <summary>Earlier updates</summary>
+        <p><b>Windows</b>: Settings (<kbd>F2</kbd>), FX &amp; Assets (<kbd>F3</kbd>: callouts, text animations, exits &amp; loops, effects, icons, styles; search, favourites, double-click or drag to apply), Graph (<kbd>F4</kbd>: keyframes and ease curves), Tracking (<kbd>F7</kbd>), Shots (<kbd>F8</kbd>), Export (<kbd>Ctrl+M</kbd>). Dock them left or right, float them, or pop them out onto a second screen. Window menu ▸ Reset window layout puts them back.</p>
+        <p><b>Tidier menus</b>: keyframes, Record motion, freeze frames and markers are in the new <b>Animation</b> menu; Layer effects, Spotlight, Heroes from Dolly and Assets are in the new <b>Effects</b> menu. Help ▸ Keyboard shortcuts lists them all.</p>
           <p><b>New workspace</b>: your shots run across the top with where each one is at (raw, tracked, animating, in CapCut, changed since), plus <b>Send this shot to CapCut</b> and <b>Next shot</b>. The tool's settings sit at the top of the right panel, a small bar over the selection does Stick to / Exit / Loop / Split / Duplicate / Delete, orange ticks on a layer's row show where its tracker slipped (click one to fix it), and <b>Tab</b> hides the panels.</p>
           <p><b>Cut, copy, paste, split, trim</b>: <kbd>Ctrl+X / C / V</kbd> copy layers, even into another shot (keyframes are <kbd>Ctrl+Alt+C / V</kbd>). <kbd>Ctrl+Shift+D</kbd> splits the selected layers at the playhead; <kbd>Q</kbd> / <kbd>W</kbd> trim their start / end to it (Liquify moved to <kbd>Shift+W</kbd>).</p>
           <p><b>Spotlight, callouts, Deadlock icons</b>: Effects ▸ Spotlight darkens everything around a soft ellipse (pin it to a hero with <kbd>M</kbd>). Effects ▸ Assets has ready-made callouts and a <b>Deadlock icons</b> tab. Any text can <b>count up</b> (Text properties ▸ Count up).</p>

@@ -438,6 +438,7 @@ function repin(L, to) {
   if (from && isSurface(from)) {
     L.follow = null;
     delete L.follow_ref;
+    delete L.follow_quad;
     from = null;
     if (!to) return;
   }
@@ -446,6 +447,7 @@ function repin(L, to) {
     L.follow = to;
     L.follow_camera = false;
     L.follow_ref = snap(T);
+    delete L.follow_quad;
     return;
   }
   const Mf = matrixFor(from, T) || [1, 0, 0, 0, 1, 0];

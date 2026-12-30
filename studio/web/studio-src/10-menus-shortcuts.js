@@ -119,7 +119,7 @@ const MENUS = [
   ]],
   // (filled in by 22-windows.js: every window with its key, a tick when it's open, and Reset window layout)
   ["Window", []],
-  ["Help", [["What's new…", "", () => $("whatsnew").showModal()], ["Keyboard shortcuts", "Ctrl+/", () => openKeys()]]],
+  ["Help", [["Start here (learn the basics)", "", () => openStart()], ["What's new…", "", () => $("whatsnew").showModal()], ["Keyboard shortcuts", "Ctrl+/", () => openKeys()]]],
 ];
 const FULL_ONLY_MENUS = new Set(["Camera"]);
 function buildMenus() {
@@ -180,6 +180,7 @@ async function linkDolly() {
   if (S.dolly) {
     if (confirm(`Surface trackers use the Dolly camera from “${S.dolly.name || S.dolly.dir}”. Unlink it? (Trackers already placed keep their result.)`)) {
       edit(() => delete S.dolly);
+      store.set("vg-nodolly:" + FOLDER, "1"); // (don't find it again by itself)
       if (trackPick) syncTrackBar();
       toast("Dolly take unlinked: new Surface trackers use normal tracking.");
     }
@@ -191,7 +192,49 @@ async function linkDolly() {
   if (r.error) return toast("⚠ " + esc(r.error), 8000);
   edit(() => (S.dolly = { dir: r.dir, frames: r.frames, name: r.name }));
   if (trackPick) syncTrackBar();
+  if (offerReplace(r)) return;
   toast(`🎥 Linked Dolly take “${esc(r.name)}” (${r.frames} frames). Surface trackers (M) now use its camera: exact, no tracking.${r.note ? "<br>⚠ " + esc(r.note) : ""}`, r.note ? 10000 : 5000);
+}
+// opening a take's video: its camera and depth are found by themselves (the take it was copied from, in Dolly's folder)
+async function findDolly() {
+  if (!video || S.dolly || store.get("vg-nodolly:" + FOLDER)) return;
+  const r = await post("/api/scene", { action: "dolly_find" });
+  if (!r.dir || S.dolly) return;
+  edit(() => (S.dolly = { dir: r.dir, frames: r.frames, name: r.name }));
+  if (trackPick) syncTrackBar();
+  if (!offerReplace(r)) toast(`🎥 Found the Dolly take “${esc(r.name)}” and linked it: walls and floors now use its exact camera and depth.`, 6000);
+}
+// surfaces tracked from the picture before the take was linked: one click puts them on the exact camera
+const slippedSurfaces = () => (S.tracks || []).filter((k) => k.mode === "surface" && k.plane?.length && (k.quality || []).some((q) => q < 0.5));
+function offerReplace(r) {
+  const n = r.exr === false ? 0 : slippedSurfaces().length;
+  if (n) toast(`🎥 Linked the Dolly take “${esc(r.name)}”. ${n} surface${n === 1 ? "" : "s"} here ${n === 1 ? "was" : "were"} tracked from the picture and slipped. <a href="#" id="dl-redo">Fix ${n === 1 ? "it" : "them"} with the exact camera</a>`, 0);
+  return n > 0;
+}
+document.addEventListener("click", async (e) => {
+  if (e.target.id !== "dl-redo") return;
+  e.preventDefault();
+  const list = slippedSurfaces().map((k) => k.id);
+  let ok = 0, err = "";
+  for (const id of list) {
+    toast(`🎥 Placing surface ${ok + 1} of ${list.length} on the Dolly camera…`, 0);
+    const r = await post("/api/scene", { action: "track", scene: S, track: id });
+    const j = r.error ? r : await jobEnd(r.job);
+    const res = j.error ? j : await post("/api/scene", { action: "track_result", track: id });
+    if (res.error) err ||= res.error;
+    else if (trackById(id)) edit(() => Object.assign(trackById(id), { plane: res.plane, quality: res.quality, anchors: {} })), clearPlaneCache(trackById(id)), ok++;
+  }
+  refreshAll();
+  toast(err ? `⚠ ${ok} of ${list.length} placed. ${esc(err)}` : `🎥 ${ok} surface${ok === 1 ? "" : "s"} on the Dolly camera ✓ No slips left.`, err ? 0 : 6000);
+});
+async function jobEnd(id) {
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 300));
+    const st = await (await fetch("/api/state").catch(() => null))?.json().catch(() => null);
+    const j = st?.jobs.find((x) => x.id === id);
+    if (st && !j) return { error: "That was cut off. Try again." };
+    if (j && j.status !== "downloading") return j;
+  }
 }
 // File ▸ Start over: an empty scene on the same footage (keeps the sound; Ctrl+Z or Versions bring it all back)
 function startOver() {

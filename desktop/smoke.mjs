@@ -132,11 +132,14 @@ try {
 } catch (e) {
   ok("smoke test ran to the end", false, e.stack);
 } finally {
-  await Promise.race([app.close(), new Promise((r) => setTimeout(r, 15000))]);
+  const ps = (l) => process.platform === "win32" && console.log("PS " + l + "\n" + spawnSync("powershell", ["-NoProfile", "-c", "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'shtudio|python|ffmpeg' } | ForEach-Object { $s = \"$($_.ProcessId) <- $($_.ParentProcessId) $($_.CommandLine)\"; $s.Substring(0, [Math]::Min(170, $s.Length)) }"], { encoding: "utf-8" }).stdout);
+  ps("before close");
+  try { console.log("UPD", JSON.stringify(await app.windows()[0].evaluate(() => window.shtudioDesktop.update()))); } catch (e) { console.log("UPD", String(e).slice(0, 300)); }
+  const c0 = Date.now();
+  const how = await Promise.race([app.close().then(() => "closed", (e) => "threw " + e), new Promise((r) => setTimeout(() => r("TIMEOUT"), 15000))]);
+  console.log("CLOSE", how, Date.now() - c0, "ms");
+  ps("after close");
 }
 const stopped = await until("closing it stops the server", async () => !(await fetch(home + "/api/state").then(() => true, () => false)), 15);
-if (process.platform === "win32") {
-  console.log("QUITLOG\n" + fs.readFileSync(path.join(os.tmpdir(), "quit.log"), "utf-8").split("\n").slice(-9).join("\n"));
-  console.log(spawnSync("powershell", ["-NoProfile", "-c", "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'shtudio|python|ffmpeg' } | ForEach-Object { \"$($_.ProcessId) <- $($_.ParentProcessId) $($_.Name) $($_.CommandLine)\".Substring(0, 150) }"], { encoding: "utf-8" }).stdout);
-}
+try { console.log("QUITLOG\n" + fs.readFileSync(path.join(os.tmpdir(), "quit.log"), "utf-8").split("\n").slice(-9).join("\n")); } catch { console.log("QUITLOG none"); }
 process.exit();

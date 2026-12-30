@@ -6,7 +6,7 @@ const EVERY = 4 * 3600 * 1000;
 const state = { version: app.getVersion(), next: null, step: "" }; // step: "" | checking | latest | downloading | ready | failed
 let up = null;
 function start() {
-  if (!app.isPackaged || up) return;
+  if (!app.isPackaged || up || process.env.NOUPD) return;
   up = require("electron-updater").autoUpdater;
   up.logger = null;
   up.autoDownload = true;

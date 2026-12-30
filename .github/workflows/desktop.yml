@@ -33,7 +33,7 @@ jobs:
       - name: Try the built app
         shell: bash
         run: |
-          for i in $(seq 1 12); do echo "=== $i"; node smoke.mjs dist/win-unpacked/Shtudio.exe shot.png | grep -A30 -E "FAIL|closing it stops" || true; taskkill //F //IM Shtudio.exe //T 2>/dev/null || true; taskkill //F //IM python.exe //T 2>/dev/null || true; done
+          for i in 1 2 3 4; do echo "=== $i"; if [ $i -gt 2 ]; then export NOUPD=1; echo "no updater"; fi; node smoke.mjs dist/win-unpacked/Shtudio.exe shot.png | grep -A60 -E "no page errors" || true; taskkill //F //IM Shtudio.exe //T 2>/dev/null || true; taskkill //F //IM python.exe //T 2>/dev/null || true; done
         working-directory: desktop
       - uses: actions/upload-artifact@v7
         if: always()

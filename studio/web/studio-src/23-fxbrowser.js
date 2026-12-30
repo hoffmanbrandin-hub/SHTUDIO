@@ -1,21 +1,19 @@
-// ------------------------------------------------------------------ 23. FX & Assets browser
-// One searchable panel for everything you can add or apply, like After Effects' Effects & Presets or FL Studio's
+// ------------------------------------------------------------------ 23. Assets
+// One searchable panel of everything ready-made (effects with settings are added in Layer effects, 14), like After Effects' Effects & Presets or FL Studio's
 // browser: tabs across the top, a search box over all of them, ★ favourites and a Recent row.
 // Double-click (or Enter) applies an item to the selected layers, or adds a new layer for things that make one
 // (callouts, text, spotlight, icons). Drag an item onto the frame to add it there (or apply it to the layer you drop on).
-// Every list is built from the Studio's own data (EXITS, LOOPS, filters.json, the callout pack, the icon sets, styles),
+// Every list is built from the Studio's own data (EXITS, LOOPS, the callout pack, the icon sets, styles),
 // so anything new there shows up here without touching this file.
 //   buildFxBrowser(el): fills el (it may live in a popped-out window: only el's own document is used)
 //   refreshFxBrowser(): what depends on the selection (dimmed items, "applies to") — cheap, call it after every change
 const FXB_TABS = [
   ["callouts", "Callouts"],
-  ["text", "Text"],
+  ["text", "Text animations"],
   ["motion", "Motion"],
-  ["effects", "Effects"],
   ["spot", "Spotlight & Heroes"],
   ["icons", "Icons"],
   ["styles", "Styles"],
-  ["plugins", "Plugins"],
 ];
 const FXB_TEXT_MODES = { write: "write on", wipe: "wipe on", fade: "fade in" }; // (the text draw modes besides LETTER_MODES)
 const FXB_HEROES = { outline: "Hero outline", glow: "Hero glow", front: "Heroes in front" };
@@ -26,8 +24,17 @@ let fxbFavs = store.json("vg-fx-fav", []);
 let fxbRecent = store.json("vg-fx-recent", []);
 if (!Array.isArray(fxbFavs)) fxbFavs = [];
 if (!Array.isArray(fxbRecent)) fxbRecent = [];
+const fxbSaveLists = () => (store.set("vg-fx-fav", JSON.stringify(fxbFavs)), store.set("vg-fx-recent", JSON.stringify(fxbRecent)));
+function fxbForget(gone) {
+  if (!fxbFavs.some(gone) && !fxbRecent.some(gone)) return;
+  fxbFavs = fxbFavs.filter((id) => !gone(id));
+  fxbRecent = fxbRecent.filter((id) => !gone(id));
+  fxbSaveLists();
+}
+fxbForget((id) => /^fx(win$|:)/.test(id)); // (effects used to be listed here too: they're in Layer effects now)
+const SET_LABEL = { heroes: "Heroes", items: "Items", abilities: "Abilities", "hero cards": "Hero cards" };
 
-// ---- which layers an item works on (selected, without mattes; some only on text / strokes)
+// ---- which layers an item works on (selected, without mattes; some only on text)
 const fxbSelected = () => (S ? selectedLayers().filter((L) => !L.matte) : []);
 const fxbTargetsOf = (it) => (it.only ? fxbSelected().filter(it.only) : fxbSelected());
 const fxbNamesOf = (Ls) => (Ls.length === 1 ? Ls[0].name : `${Ls.length} layers`);
@@ -69,7 +76,7 @@ function fxbItems() {
       add({
         id: "asset:" + a.name, tab: "callouts", name: a.name, group: a.builtin ? "Callout pack" : "Your assets",
         hint: `${a.builtin ? "Callout" : "Your asset"}: ${a.layers} layer${a.layers === 1 ? "" : "s"}, ${(+a.length || 0).toFixed(1)} s. Added at the playhead.`,
-        creates: true, preview: a.builtin ? "callout" : null, asset: a.name,
+        creates: true, preview: a.builtin ? "callout" : null, asset: a.name, mine: !a.builtin,
         run: (at) => fxbInsertAsset(a.name, at),
       });
   // Text: the draw-on modes (on the selected text, or a new text layer), and count up
@@ -121,23 +128,6 @@ function fxbItems() {
       hint: `Camera: ${n} of the whole shot, at the playhead (Space to see it).`,
       run: () => addCamPreset(n),
     });
-  // Effects: filters.json, in its groups
-  for (const [k, d] of Object.entries(FX))
-    add({
-      id: "fx:" + k, tab: "effects", name: d.name, group: d.group, needs: true, only: d.kind === "geom" ? (L) => L.type === "stroke" : null,
-      hint: `${d.group}: ${d.name}${d.kind === "geom" ? " (drawn lines only)" : ""}. Settings: ${Object.values(d.params).map((p) => p.label.replace(/ [%°]$/, "").toLowerCase()).join(", ")}.`,
-      run: (_, Ls) => {
-        edit(() => Ls.forEach((L) => {
-          const f = (L.filters || []).find((g) => g.type === k);
-          if (f) return void (f.on = true);
-          const nf = { id: newId(), type: k, on: true };
-          for (const [p, spec] of Object.entries(d.params)) nf[p] = spec.def;
-          (L.filters ||= []).push(nf);
-        }));
-        fxPick = k; // (the Effects window opens on it)
-      },
-    });
-  add({ id: "fxwin", tab: "effects", name: "All effects window…", group: "More", hint: "Every effect with its settings, tick to turn on (follows the selection).", run: () => openFxWin(), needs: true });
   // Spotlight & heroes
   add({
     id: "spot", tab: "spot", name: "Spotlight", group: "Spotlight", creates: true,
@@ -163,7 +153,7 @@ function fxbItems() {
     for (const [set, names] of Object.entries(fxbData.icons))
       for (const n of names)
         add({
-          id: `icon:${set}/${n}`, tab: "icons", name: n.replace(/\.\w+$/, ""), group: SET_LABEL[set] || set, creates: true,
+          id: `icon:${set}/${n}`, tab: "icons", set, name: n.replace(/\.\w+$/, ""), group: SET_LABEL[set] || set, creates: true,
           img: `/kit/${encodeURIComponent(set)}/${encodeURIComponent(n)}`, hint: `${SET_LABEL[set] || set} icon from the Deadlock wiki: pops in at the playhead.`,
           run: (at) => fxbInsertIcon(set, n, at),
         });
@@ -216,6 +206,14 @@ async function fxbLoadAssets() {
   fxbData.assets = r.assets || [];
   fxbRenderAll();
 }
+async function fxbDeleteAsset(name) {
+  if (!confirm(`Delete the asset “${name}”?`)) return;
+  const r = await post("/api/assets", { action: "delete", name });
+  if (r.error) return toast("⚠ " + esc(r.error));
+  fxbData.assets = r.assets || [];
+  fxbForget((id) => id === "asset:" + name);
+  fxbRenderAll();
+}
 async function fxbLoadIcons() {
   const r = await post("/api/kit", { action: "list" });
   if (r.error) return;
@@ -223,22 +221,24 @@ async function fxbLoadIcons() {
   fxbRenderAll();
 }
 
+const openAssets = () => wins.get("fx").show();
+
 // ---- applying: one undo step each (the run functions use edit / addLayer once)
 function fxbApply(id, at = null, onLayer = null) {
   const it = fxbById(id);
   if (!it || !S) return;
   if (onLayer && !it.creates && (!it.textItem || onLayer.type === "text") && !sels.has(onLayer.id)) (select(onLayer.id), refreshAll());
   const Ls = fxbTargetsOf(it);
-  if (it.needs && !Ls.length) return toast(it.only ? `Select a ${it.id.startsWith("fx:") ? "drawn line" : "text"} layer first, then apply ${esc(it.name)}.` : `Select a layer first, then apply ${esc(it.name)}.`);
+  if (it.needs && !Ls.length) return toast(`Select a layer first, then apply ${esc(it.name)}.`);
   if (it.dolly && !S.dolly) return toast("Link the Dolly take first (File ▸ Link a Dolly take). Export it in Dolly with Players ticked.", 6000);
   fxbRecent = [id, ...fxbRecent.filter((x) => x !== id)].slice(0, 8);
-  store.set("vg-fx-recent", JSON.stringify(fxbRecent));
+  fxbSaveLists();
   it.run(at, Ls);
   fxbRenderAll(true); // (the Recent row)
 }
 function fxbToggleFav(id) {
   fxbFavs = fxbFavs.includes(id) ? fxbFavs.filter((x) => x !== id) : [...fxbFavs, id];
-  store.set("vg-fx-fav", JSON.stringify(fxbFavs));
+  fxbSaveLists();
   fxbRenderAll(true);
 }
 
@@ -268,8 +268,10 @@ const FXB_CSS = `
 .fxb-it .ic{width:18px;height:18px;flex:none;display:grid;place-items:center;color:var(--mut);font-size:10px}
 .fxb-it .ic img{width:18px;height:18px;object-fit:contain}
 .fxb-it .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fxb-it .st{background:none;border:0;color:var(--dim);cursor:pointer;padding:0 2px;margin:0;font-size:12px;height:18px;min-height:0;line-height:18px;visibility:hidden}
-.fxb-it:hover .st,.fxb-it:focus .st,.fxb-it .st.on{visibility:visible}
+.fxb-it .st,.fxb-it .del{background:none;border:0;color:var(--dim);cursor:pointer;padding:0 2px;margin:0;font-size:12px;height:18px;min-height:0;line-height:18px;visibility:hidden}
+.fxb-it:hover .st,.fxb-it:focus .st,.fxb-it .st.on,.fxb-it:hover .del,.fxb-it:focus .del{visibility:visible}
+.fxb-it .del .ic{width:13px;height:13px;color:inherit;display:block}
+.fxb-it .del:hover{color:var(--txt)}
 .fxb-it .st.on{color:var(--key)}
 .fxb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:2px;padding:2px 6px}
 .fxb-grid .fxb-it{flex-direction:column;gap:1px;padding:4px 2px;border-left:0;border-radius:3px;font-size:10px;text-align:center}
@@ -277,8 +279,12 @@ const FXB_CSS = `
 .fxb-grid .fxb-it .nm{width:100%}
 .fxb-grid .fxb-it{position:relative}
 .fxb-grid .fxb-it .st{position:absolute;top:0;right:0}
+.fxb-sets{display:flex;flex-wrap:wrap;gap:3px;padding:6px 8px 2px}
+.fxb-sets .on{border-color:var(--acc);background:var(--bg4)}
+.fxb-sets .n{color:var(--dim);margin-left:3px;font-size:10px}
 .fxb-rows[hidden]{display:none}
 .fxb-empty{padding:14px 10px;color:var(--mut);text-align:center}
+.fxb-empty.sm{padding:2px 8px 4px;font-size:11px;text-align:left}
 .fxb-empty .go,.fxb-g .go{background:var(--accbtn);color:#fff;border:0;border-radius:3px;padding:4px 10px;font:inherit;cursor:pointer;margin-top:6px}
 .fxb-info{border-top:1px solid var(--line2);padding:5px 8px;min-height:42px;color:var(--mut);display:flex;gap:8px;align-items:flex-start}
 .fxb-info .pv{width:44px;height:30px;flex:none;background:#000;border-radius:2px}
@@ -303,11 +309,11 @@ function buildFxBrowser(el) {
   root.className = "fxb";
   root.tabIndex = -1;
   root.innerHTML = `<div class="fxb-tabs" role="tablist"></div>
-    <div class="fxb-top"><input class="fxb-q" type="search" placeholder="Search all  ( / )" spellcheck="false" aria-label="Search effects and assets"></div>
+    <div class="fxb-top"><input class="fxb-q" type="search" placeholder="Search all  ( / )" spellcheck="false" aria-label="Search assets"></div>
     <div class="fxb-rows"></div><div class="fxb-list" role="listbox"></div>
     <div class="fxb-info"><span class="pv"></span><span class="tx"></span></div>`;
   el.replaceChildren(root);
-  const m = { el, root, tab: store.get("vg-fx-tab") || "callouts", q: "", focusId: null };
+  const m = { el, root, tab: store.get("vg-fx-tab") || "callouts", set: "", q: "", focusId: null };
   if (!FXB_TABS.some(([k]) => k === m.tab)) m.tab = "callouts";
   fxbMounts.add(m);
   const q = root.querySelector(".fxb-q");
@@ -327,14 +333,16 @@ function buildFxBrowser(el) {
     fxbRender(m);
   });
   root.addEventListener("click", (e) => {
-    const st = e.target.closest(".st"), btn = e.target.closest("[data-act]");
+    const st = e.target.closest(".st"), del = e.target.closest(".del"), btn = e.target.closest("[data-act]");
     if (st) return fxbToggleFav(st.closest("[data-id]").dataset.id);
+    if (del) return fxbDeleteAsset(fxbById(del.closest("[data-id]").dataset.id).asset);
     if (btn) {
       const a = btn.dataset.act;
-      if (a === "icons-fetch") fetchIcons();
+      if (a === "icon-set") (m.set = btn.dataset.set), fxbRender(m);
+      else if (a === "icons-fetch") fetchIcons();
       else if (a === "icons-reload") fxbLoadIcons();
       else if (a === "assets-reload") fxbLoadAssets();
-      else if (a === "asset-save") saveAssetPrompt().then(fxbLoadAssets);
+      else if (a === "asset-save") saveAssetPrompt();
       return;
     }
     const it = e.target.closest("[data-id]");
@@ -342,7 +350,7 @@ function buildFxBrowser(el) {
   });
   root.addEventListener("dblclick", (e) => {
     const it = e.target.closest("[data-id]");
-    if (it && !e.target.closest(".st")) fxbApply(it.dataset.id);
+    if (it && !e.target.closest(".st, .del")) fxbApply(it.dataset.id);
   });
   root.addEventListener("mouseover", (e) => {
     const it = e.target.closest("[data-id]");
@@ -396,8 +404,8 @@ const fxbChip = (it) =>
   `<button type="button" class="fxb-chip" data-id="${esc(it.id)}" draggable="true" tabindex="-1" title="${esc(it.hint)}">${esc(it.name)}</button>`;
 function fxbItemHtml(it) {
   const fav = fxbFavs.includes(it.id);
-  const ic = it.img ? `<img loading="lazy" src="${it.img}" alt="">` : esc({ callouts: "◯", text: "T", motion: "↝", effects: "fx", spot: "◐", styles: "✦" }[it.tab] || "•");
-  return `<div class="fxb-it" data-id="${esc(it.id)}" role="option" tabindex="-1" draggable="true"><span class="ic">${ic}</span><span class="nm">${esc(it.name)}</span><button type="button" class="st ${fav ? "on" : ""}" tabindex="-1" title="${fav ? "Remove from" : "Add to"} favourites">${fav ? "★" : "☆"}</button></div>`;
+  const ic = it.img ? `<img loading="lazy" src="${it.img}" alt="">` : esc({ callouts: "◯", text: "T", motion: "↝", spot: "◐", styles: "✦" }[it.tab] || "•");
+  return `<div class="fxb-it" data-id="${esc(it.id)}" role="option" tabindex="-1" draggable="true"><span class="ic">${ic}</span><span class="nm">${esc(it.name)}</span>${it.mine ? `<button type="button" class="del" tabindex="-1" title="Delete this asset">${ICON.trash}</button>` : ""}<button type="button" class="st ${fav ? "on" : ""}" tabindex="-1" title="${fav ? "Remove from" : "Add to"} favourites">${fav ? "★" : "☆"}</button></div>`;
 }
 // group a list by its .group, with an optional button in a group's heading
 function fxbGroups(items, grid) {
@@ -428,21 +436,24 @@ function fxbRender(m, keepFocus = false) {
       const its = hit.filter((it) => it.tab === k).slice(0, k === "icons" ? 60 : 200);
       if (its.length) html += `<div class="fxb-g">${esc(n)}</div>` + (k === "icons" ? `<div class="fxb-grid">${its.map(fxbItemHtml).join("")}</div>` : its.map(fxbItemHtml).join(""));
     }
-    if (!html) html = `<p class="fxb-empty">Nothing matches “${esc(m.q)}”.</p>`;
+    if (!html) html = `<p class="fxb-empty">Nothing matches “${esc(m.q)}”.<br>Glow, blur, outline and other effects are in Layer effects (Shift+F3).</p>`;
   } else {
     const its = items.filter((it) => it.tab === m.tab);
     if (m.tab === "callouts")
       html = `<div class="fxb-g">Callouts &amp; assets<button type="button" data-act="asset-save" title="Save the selected layers as your own asset (any scene)">＋ Save selected</button><button type="button" data-act="assets-reload" title="Read the list again">↻</button></div>` +
+        (fxbData.assets && !its.some((it) => it.mine) ? `<p class="fxb-empty sm">None of your own yet. Select some layers, then ＋ Save selected: you can use them again in any scene.</p>` : "") +
         (fxbData.assets ? fxbGroups(its) || `<p class="fxb-empty">No callouts.</p>` : `<p class="fxb-empty">Loading…</p>`);
     else if (m.tab === "icons") {
-      const have = fxbData.icons && Object.keys(fxbData.icons).length;
+      const sets = Object.keys(fxbData.icons || {}), have = sets.length;
+      if (!sets.includes(m.set)) m.set = "";
+      const pick = (k, n, c) => `<button type="button" class="fxb-chip ${k === m.set ? "on" : ""}" data-act="icon-set" data-set="${esc(k)}">${esc(n)}<span class="n">${c}</span></button>`;
       html = !fxbData.icons
         ? `<p class="fxb-empty">Loading…</p>`
         : have
-          ? fxbGroups(its.slice(0, 600), true) + `<div class="fxb-g">From the Deadlock community wiki<button type="button" data-act="icons-fetch">Check for new icons</button><button type="button" data-act="icons-reload" title="Read the list again">↻</button></div>`
+          ? `<div class="fxb-sets">${pick("", "All", its.length)}${sets.map((k) => pick(k, SET_LABEL[k] || k, fxbData.icons[k].length)).join("")}</div>` +
+            fxbGroups(its.filter((it) => !m.set || it.set === m.set), true) + `<div class="fxb-g">From the Deadlock community wiki<button type="button" data-act="icons-fetch">Check for new icons</button><button type="button" data-act="icons-reload" title="Read the list again">↻</button></div>`
           : `<div class="fxb-empty">No Deadlock icons on this PC yet.<br><button type="button" class="go" data-act="icons-fetch">Download Deadlock icons</button><br><span style="font-size:11px">Heroes, items and abilities from deadlock.wiki (a few minutes, about 50 MB; only once). <a href="#" data-act="icons-reload">Done? Show them</a></span></div>`;
-    } else if (m.tab === "plugins") html = `<p class="fxb-empty">Motion-graphics plugins Claude writes for you will show up here.</p>`;
-    else html = fxbGroups(its) || `<p class="fxb-empty">Nothing here yet.</p>`;
+    } else html = fxbGroups(its) || `<p class="fxb-empty">Nothing here yet.</p>`;
   }
   const list = root.querySelector(".fxb-list");
   const hadFocus = keepFocus && root.contains(root.ownerDocument.activeElement) && root.ownerDocument.activeElement.closest("[data-id]");
@@ -461,7 +472,7 @@ function fxbRefreshOne(m, byId) {
   const sel1 = fxbSelected();
   for (const n of m.root.querySelectorAll("[data-id]")) {
     const it = byId.get(n.dataset.id);
-    const off = !!(it && ((it.needs && !(it.only ? sel1.filter(it.only) : sel1).length) || (it.dolly && !S?.dolly)));
+    const off = !!(it && ((it.needs && !sel1.length) || (it.dolly && !S?.dolly)));
     if (n.classList.contains("off") !== off) n.classList.toggle("off", off);
     const tip = !it ? "" : off ? (it.dolly ? "Link a Dolly take first (File menu)" : "Select a layer first") : it.hint;
     if (n.title !== tip) n.title = tip;
@@ -496,7 +507,7 @@ function fxbInfo(m, id, byId) {
       : it.textItem
         ? `<span class="to">${Ls.length ? "Applies to: " + esc(fxbNamesOf(Ls)) : "Adds a new text layer"}</span>`
         : it.needs
-          ? Ls.length ? `<span class="to">Applies to: ${esc(fxbNamesOf(Ls))}</span>` : `<span class="to warn">Select a ${it.only ? "drawn line" : "layer"} first</span>`
+          ? Ls.length ? `<span class="to">Applies to: ${esc(fxbNamesOf(Ls))}</span>` : `<span class="to warn">Select a layer first</span>`
           : `<span class="to">The whole shot</span>`;
   tx.innerHTML = `<b>${esc(it.name)}</b> · ${esc(it.hint)}<br>${to}`;
   if (it.img) {

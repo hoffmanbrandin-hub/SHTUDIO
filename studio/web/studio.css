@@ -1631,6 +1631,44 @@ input.rename {
 .fxset .numsl input[type="number"] {
   width: 64px;
 }
+/* several layers selected: what only some of them have, and settings that differ */
+.fxn {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--mut);
+  white-space: nowrap;
+}
+.fxhd,
+.fxpart {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fxhd {
+  margin-bottom: 8px;
+}
+.fxhd h4 {
+  margin: 0;
+}
+.fxpart {
+  margin-bottom: 8px;
+  padding: 5px 6px 5px 10px;
+  border-radius: 5px;
+  background: #ffffff0a;
+}
+.sl.mixed::before {
+  background: repeating-linear-gradient(90deg, #6a6a6a 0 4px, transparent 4px 8px);
+}
+.sl.mixed i {
+  display: none;
+}
+.mixbtn {
+  height: 20px;
+  padding: 0 6px;
+  font-size: 11px;
+  color: var(--mut);
+}
 .fxopen {
   width: 100%;
   margin-bottom: 6px;
@@ -1679,24 +1717,6 @@ body.assist.pen #opt-tool b::after {
   color: #d6a24a;
   font-weight: 600;
 }
-/* assets list */
-#asset-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 50vh;
-  overflow: auto;
-  margin: 8px 0;
-}
-#asset-list .asset {
-  display: grid;
-  grid-template-columns: 1fr auto auto auto;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 8px;
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-}
 #trackbar b {
   color: #ffd84a;
 }
@@ -1730,22 +1750,6 @@ body.simpletools #assistbar {
 #whatsnew { max-width: 620px; }
 #whatsnew .wn p { margin: 0 0 10px; line-height: 1.45; font-size: 13px; }
 #whatsnew kbd { border: 1px solid #ffffff33; border-radius: 3px; padding: 0 4px; font-size: 11px; }
-
-#asset-list .ash { margin: 10px 0 4px; font-size: 12px; font-weight: 600; color: var(--dim, #9aa3b2); text-transform: uppercase; letter-spacing: 0.04em; }
-
-/* Assets: tabs + Deadlock icons */
-#assetdlg { width: min(760px, 92vw); }
-.atabs { display: flex; gap: 4px; margin: 6px 0 8px; }
-.atab { padding: 4px 12px; border-radius: 5px; }
-.atab.on { background: var(--accbtn); color: #fff; }
-.irow { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
-.irow #icon-q { flex: 1; min-width: 140px; }
-#icon-sets button { padding: 3px 9px; border-radius: 12px; margin-right: 4px; }
-#icon-sets button.on { background: #ffffff22; outline: 1px solid #ffffff44; }
-#icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; max-height: 48vh; overflow-y: auto; }
-#icon-grid button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px; border-radius: 6px; background: #ffffff08; font-size: 10px; line-height: 1.15; }
-#icon-grid button:hover { background: #ffffff18; }
-#icon-grid img { width: 52px; height: 52px; object-fit: contain; }
 
 /* markers (and the song's beats) on the ruler; the work area band */
 #ruler .mk { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid #f5c542; cursor: pointer; z-index: 2; }

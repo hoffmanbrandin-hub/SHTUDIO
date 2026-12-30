@@ -1,4 +1,4 @@
-"""FX & Assets browser (23-fxbrowser.js): tabs, search, favourites / recent, apply by double-click / Enter / drag onto
+"""Assets window (23-fxbrowser.js): tabs, search, favourites / recent, apply by double-click / Enter / drag onto
 the frame (one undo step each), dimmed items without a selection, inside a popped-out window, and no leaks."""
 import asyncio
 import shutil
@@ -71,14 +71,16 @@ def test_fx_browser(server, tmp_path):
             await _mount(pg)
             fx = pg.locator("#fxb-test")
             await fx.locator(".fxb-tab").first.wait_for()
-            assert await fx.locator(".fxb-tab").count() == 8
+            assert await fx.locator(".fxb-tab").count() == 6
+            assert not await fx.locator(".fxb-tab[data-tab=effects], .fxb-tab[data-tab=plugins]").count()
             # Callouts: the built-in pack is listed (from the app, not hard-coded)
             await fx.locator(".fxb-tab[data-tab=callouts]").click()
             await fx.locator('.fxb-list [data-id="asset:Circle it"]').wait_for()
             # every tab is built from the Studio's own data
             ids = await ev("window.studioTest.fxItemIds()")
-            for want in ["exit:pop", "loop:wiggle", "cam:Zoom punch", "fx:glow", "fx:boil", "text:lpop", "text:count", "spot", "hero:outline", "style:Pop in"]:
+            for want in ["exit:pop", "loop:wiggle", "cam:Zoom punch", "text:lpop", "text:count", "spot", "hero:outline", "style:Pop in"]:
                 assert want in ids, want
+            assert not [i for i in ids if i.startswith("fx")]  # (effects live in Layer effects)
             # nothing selected: exits are dimmed with a hint, and double-clicking one just explains
             await fx.locator(".fxb-tab[data-tab=motion]").click()
             pop = fx.locator('.fxb-list [data-id="exit:pop"]')
@@ -105,23 +107,23 @@ def test_fx_browser(server, tmp_path):
             await pg.keyboard.press("Enter")
             assert (await sc())["layers"][0]["exit"]["mode"] == "drop"
             assert await ev("window.studioTest.now()") == t0
-            # / focuses the search; it searches every tab (a filter from the Effects tab here)
+            # / focuses the search; it searches every tab (a style from the Styles tab here)
             await pg.keyboard.press("/")
             assert await ev("document.activeElement.classList.contains('fxb-q')")
-            await pg.keyboard.type("outer glow")
-            await fx.locator('.fxb-list [data-id="fx:glow"]').wait_for()
+            await pg.keyboard.type("dotted")
+            await fx.locator('.fxb-list [data-id="style:Dotted"]').wait_for()
             assert await fx.locator(".fxb-list [data-id]").count() == 1
             await pg.keyboard.press("Enter")  # (the first hit)
-            assert [f["type"] for f in (await sc())["layers"][0]["filters"]] == ["glow"]
+            assert (await sc())["layers"][0]["dash"] == "dotted"
             await pg.keyboard.press("Escape")
             assert await fx.locator(".fxb-q").input_value() == ""
             # recent row + favourites (kept in browser storage)
-            await fx.locator('.fxb-rows [data-id="fx:glow"]').wait_for()
-            await fx.locator(".fxb-tab[data-tab=effects]").click()
-            await fx.locator('.fxb-list [data-id="fx:blur"]').hover()
-            await fx.locator('.fxb-list [data-id="fx:blur"] .st').click()
-            assert await ev("JSON.parse(localStorage.getItem('vg-fx-fav'))") == ["fx:blur"]
-            assert await fx.locator('.fxb-rows [data-id="fx:blur"]').count() == 1
+            await fx.locator('.fxb-rows [data-id="style:Dotted"]').wait_for()
+            await fx.locator(".fxb-tab[data-tab=styles]").click()
+            await fx.locator('.fxb-list [data-id="style:Wiggle"]').hover()
+            await fx.locator('.fxb-list [data-id="style:Wiggle"] .st').click()
+            assert await ev("JSON.parse(localStorage.getItem('vg-fx-fav'))") == ["style:Wiggle"]
+            assert await fx.locator('.fxb-rows [data-id="style:Wiggle"]').count() == 1
             # a callout: added as new layers (one undo step) at the playhead
             n0 = len((await sc())["layers"])
             await fx.locator(".fxb-tab[data-tab=callouts]").click()
@@ -158,11 +160,9 @@ def test_fx_browser(server, tmp_path):
             await fx.locator(".fxb-tab[data-tab=spot]").click()
             assert "off" in await fx.locator('.fxb-list [data-id="hero:glow"]').get_attribute("class")
             assert "off" not in await fx.locator('.fxb-list [data-id="spot"]').get_attribute("class")  # (makes its own layer)
-            # icons: none downloaded here -> the download button; plugins: the empty state
+            # icons: none downloaded here -> the download button
             await fx.locator(".fxb-tab[data-tab=icons]").click()
             await fx.locator("[data-act=icons-fetch]").first.wait_for()
-            await fx.locator(".fxb-tab[data-tab=plugins]").click()
-            assert "Claude writes for you" in await fx.locator(".fxb-list").inner_text()
             await fx.locator(".fxb-tab[data-tab=motion]").click()
             Path("/tmp/fxbrowser").mkdir(exist_ok=True)
             await pg.screenshot(path="/tmp/fxbrowser/fxbrowser.png")
@@ -228,12 +228,48 @@ def test_fx_browser_in_a_popup(server, tmp_path):
             await pg.wait_for_function("window.studioTest.scene().layers.length === 2")
             # the selection changing in the main window: the popup's dimming follows
             await pg.evaluate("window.studioTest.selectMany([]); window.studioTest.fxRefresh()")
-            await pop.locator(".fxb-tab[data-tab=effects]").click()
-            assert "off" in await pop.locator('.fxb-list [data-id="fx:blur"]').get_attribute("class")
+            await pop.locator(".fxb-tab[data-tab=styles]").click()
+            assert "off" in await pop.locator('.fxb-list [data-id="style:Wiggle"]').get_attribute("class")
             # closing the popup: refresh forgets it
             await pop.close()
             await pg.wait_for_function("(window.studioTest.fxRefresh(), window.studioTest.fxMounts() === 0)", timeout=5000)
             assert not errs and not perrs, (errs, perrs)
+            await b.close()
+
+    asyncio.run(main())
+
+
+def test_old_effect_favourites_are_dropped(server, tmp_path):
+    """Favourites / recent / the last tab from when effects were listed here: the dead ones go, the rest stay."""
+    url = _studio(server, tmp_path)
+
+    async def main():
+        from playwright.async_api import async_playwright
+        async with async_playwright() as p:
+            b, ctx, pg, errs = await _open(p, url)
+            await pg.evaluate("""() => {
+                localStorage.setItem('vg-fx-fav', '["fx:blur", "exit:pop", "fxwin"]');
+                localStorage.setItem('vg-fx-recent', '["fx:glow", "asset:Arrow"]');
+                localStorage.setItem('vg-fx-tab', 'effects');
+            }""")
+            await pg.reload()
+            await pg.wait_for_function("window.studioTest && window.studioTest.ready()")
+            await pg.keyboard.press("F3")
+            win = pg.locator('.win[data-win="fx"]')
+            assert await win.locator(".win-t").inner_text() == "Assets"
+            await win.locator('.fxb-list [data-id="asset:Circle it"]').wait_for()
+            assert await win.locator(".fxb-tab.on").get_attribute("data-tab") == "callouts"
+            chips = await win.locator(".fxb-rows [data-id]").evaluate_all("ns => ns.map(n => n.dataset.id)")
+            assert chips == ["exit:pop", "asset:Arrow"]
+            assert await pg.evaluate("[localStorage.getItem('vg-fx-fav'), localStorage.getItem('vg-fx-recent')]") == ['["exit:pop"]', '["asset:Arrow"]']
+            # the Effects menu: Layer effects first, and Assets opens this window
+            await win.locator('[data-wa="close"]').click()
+            await pg.click('#menus .mt:text-is("Effects")')
+            items = await pg.locator("#menus .menu.open .mi span:first-child").all_inner_texts()
+            assert items[0] == "Layer effects…" and sum("Assets" in i for i in items) == 1
+            await pg.locator("#menus .menu.open .mi", has_text="Assets").click()
+            await win.wait_for(state="visible")
+            assert not errs, errs
             await b.close()
 
     asyncio.run(main())

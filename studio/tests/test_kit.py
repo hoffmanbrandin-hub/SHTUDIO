@@ -94,21 +94,23 @@ def test_icons_and_callouts_in_the_studio(server, tmp_path):
             # the callout pack: Damage number counts up
             await pg.evaluate("window.studioTest.seek(1)")
             await pg.evaluate("window.studioTest.openAssets()")
-            assert await pg.locator('#asset-list button[data-adel="Map ping"]').count() == 0  # built-ins: no delete
-            await pg.click('#asset-list button[data-ains="Damage number"]')
+            fx = pg.locator('.win[data-win="fx"]')
+            await fx.locator('.fxb-list [data-id="asset:Map ping"]').wait_for()
+            assert await fx.locator(".del").count() == 0  # built-ins: no delete
+            await fx.locator('.fxb-list [data-id="asset:Damage number"]').dblclick()
             await pg.wait_for_function("window.studioTest.scene().layers.length > 0")
             L = (await sc())["layers"][-1]
             assert L["count"]["to"] == 1250 and L["draw"]["start"] == 1
             # Deadlock icons tab: sets, search, insert
-            await pg.evaluate("window.studioTest.openAssets()")
-            await pg.click('.atab[data-tab="icons"]')
-            await pg.wait_for_selector('#icon-grid button[data-icon-name="Abrams.png"]')
-            await pg.fill("#icon-q", "grey")
-            assert await pg.locator("#icon-grid button").count() == 1
-            await pg.click('#icon-sets button[data-set="items"]')
-            await pg.fill("#icon-q", "")
-            assert await pg.locator("#icon-grid button").count() == 5
-            await pg.click('#icon-grid button[data-icon-name="Item 3.png"]')
+            await fx.locator(".fxb-tab[data-tab=icons]").click()
+            await fx.locator('.fxb-list [data-id="icon:heroes/Abrams.png"]').wait_for()
+            await fx.locator(".fxb-q").fill("grey")
+            assert await fx.locator(".fxb-list [data-id]").count() == 1
+            await fx.locator(".fxb-q").fill("")
+            assert await fx.locator(".fxb-list [data-id]").count() == 10
+            await fx.locator('[data-act="icon-set"][data-set="items"]').click()
+            assert await fx.locator(".fxb-list [data-id]").count() == 5
+            await fx.locator('.fxb-list [data-id="icon:items/Item 3.png"]').dblclick()
             await pg.wait_for_function("window.studioTest.scene().layers.at(-1).name === 'Item 3'")
             L = (await sc())["layers"][-1]
             assert L["type"] == "image" and L["name"] == "Item 3" and L["src"].startswith("scene_assets/") and L["w_pct"] == 7

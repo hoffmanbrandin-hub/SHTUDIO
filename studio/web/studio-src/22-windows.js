@@ -21,7 +21,7 @@ const svgIcon = (d) =>
   `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const WIN_ICONS = {
   settings: svgIcon('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
-  fx: svgIcon('<path d="M6 19 9.5 5H14M7.5 12H12"/><path d="M14.5 11.5l5.5 7.5M20 11.5l-5.5 7.5"/>'), // (for the FX browser)
+  assets: svgIcon('<rect x="4" y="4" width="6.5" height="6.5" rx="1"/><circle cx="17" cy="7.2" r="3.3"/><path d="M7.2 13.5 11 20H3.5z"/><path d="M17 13.5v6.5M13.7 16.7h6.6"/>'),
   layerfx: svgIcon('<path d="M11 4.5 3.5 8.5l7.5 4 7.5-4z"/><path d="M3.5 12.5l7.5 4 3-1.6M3.5 16.5l7.5 4 2.5-1.3"/><path d="M18.5 13.5v6M15.5 16.5h6"/>'),
   dockL: svgIcon('<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M4.2 5.2H9v13.6H4.2z" fill="currentColor" stroke="none"/>'),
   dockR: svgIcon('<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M15 5.2h4.8v13.6H15z" fill="currentColor" stroke="none"/>'),
@@ -555,7 +555,7 @@ function resetWins() {
   makeWin({ id: "settings", title: "Settings", key: "F2", icon: "settings", dock: "right", w: 320, h: 560, body: b, open: true });
   addWinRefresh((why) => why === "show" && S && renderProps(), "settings"); // (seeking skips it while it's closed or folded)
 }
-// Layer effects: the selected layer's effects stack (14)
+// Layer effects: the effects of every selected layer (14)
 makeWin({ id: "effects", title: "Layer effects", key: "Shift+F3", icon: "layerfx", dock: "float", w: 560, h: 440, body: $("fxwin"), onShow: () => renderFxWin() });
 addWinRefresh((why) => why !== "seek" && renderFxWin(), "effects");
 // Tracking: the Track tool's bar, and every tracker in the scene (click one to open it in the Track tool)

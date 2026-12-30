@@ -132,7 +132,16 @@ try {
 } catch (e) {
   ok("smoke test ran to the end", false, e.stack);
 } finally {
-  await Promise.race([app.close(), new Promise((r) => setTimeout(r, 15000))]);
+  await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 15000))]);
+  // Playwright can lose the app during the export; its close() then does nothing. Close the windows from outside instead,
+  // like pressing their X (the app has to quit by itself: nothing is forced here).
+  const main = app.process();
+  if (main.exitCode === null && main.signalCode === null)
+    for (let i = 0; i < 6 && main.exitCode === null; i++) {
+      if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(main.pid)]);
+      else process.kill(main.pid, "SIGTERM");
+      await new Promise((r) => setTimeout(r, 1500));
+    }
 }
-await until("closing it stops the server", async () => !(await fetch(home + "/api/state").then(() => true, () => false)), 15);
+await until("closing it stops the server", async () => app.process().exitCode !== null && !(await fetch(home + "/api/state").then(() => true, () => false)), 15);
 process.exit();

@@ -68,6 +68,19 @@ def test_many_strokes_on_a_wall(server):
             d = moved[0]["draw"]["start"] - before[0]["draw"]["start"]
             assert d > 0.05 and all(abs(m["draw"]["start"] - o["draw"]["start"] - d) < 0.04 for m, o in zip(moved, before))
             await pg.keyboard.press("Control+z")
+            # its right end: the whole drawing takes longer, each stroke keeps its place in it
+            async def pull(sel, dx):
+                h = await pg.locator(sel).bounding_box()
+                x, y = h["x"] + h["width"] / 2, h["y"] + h["height"] / 2
+                await pg.mouse.move(x, y)
+                await pg.mouse.down()
+                await pg.mouse.move(x + dx, y, steps=6)
+                await pg.mouse.up()
+                return await ev("studioTest.layers()")
+            long = await pull("#tl-rows .folded .h.r", 90)
+            k = long[-1]["draw"]["end"] / before[-1]["draw"]["end"]
+            assert k > 1.05 and all(abs(m["draw"]["start"] - o["draw"]["start"] * k) < 0.06 and m["follow_ref"] == o["follow_ref"] for m, o in zip(long, before))
+            await pg.keyboard.press("Control+z")
             # rename the row, save, open it again after a reload
             await pg.locator("#tl-rows .folded .lname").dblclick()
             await pg.keyboard.type("Logo")
@@ -80,6 +93,14 @@ def test_many_strokes_on_a_wall(server):
             assert await ev(rows) == 1 and await pg.inner_text("#tl-rows .folded .lname") == "Logo"
             await pg.click("#tl-rows .folded [data-fold]")
             assert await ev(rows) == 60
+
+            # a bar squeezed down to nothing can still be stretched again, from either end
+            await ev("studioTest.edit((S) => { S.layers = [S.layers[8]]; S.layers[0].draw.start = S.layers[0].draw.end = 1; delete S.layers[0].group; })")
+            L = (await pull("#tl-rows .bar .h.r", 80))[0]["draw"]
+            assert L["start"] == 1 and L["end"] > 1.1, L
+            await pull("#tl-rows .bar .h.r", -400)
+            L = (await pull("#tl-rows .bar .h.l", -80))[0]["draw"]
+            assert L["start"] < 0.95 and L["end"] == 1, L
             assert not errs, errs
             await b.close()
 

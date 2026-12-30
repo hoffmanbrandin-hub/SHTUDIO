@@ -2317,3 +2317,6 @@ body.popwin > .win {
 .trow .fold { cursor: pointer; width: 14px; text-align: center; color: var(--mut, #a3a3a3); flex: none; }
 .trow .fold:hover { color: #fff; }
 .trow.folded .lname { font-weight: 600; }
+.lane .bar.tiny .h { width: 9px; background: color-mix(in srgb, var(--lc, var(--draw)) 45%, transparent); }
+.lane .bar.tiny .h.l { left: -10px; border-radius: 3px 0 0 3px; }
+.lane .bar.tiny .h.r { right: -10px; border-radius: 0 3px 3px 0; }

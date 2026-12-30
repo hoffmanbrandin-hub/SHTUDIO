@@ -118,7 +118,7 @@ function renderTimeline() {
         const dr = L.draw;
         const bar =
           dr && L.type
-            ? `<div class="bar" data-id="${L.id}" style="left:${laneX(dr.start)}px;width:${(Math.max(0, dr.end - dr.start) / tl.span) * laneWidth()}px" title="${L.type === "image" ? "appears" : "draws on"} ${dr.start.toFixed(2)}–${dr.end.toFixed(2)}s: drag to move${((dr.end - dr.start) / tl.span) * laneWidth() >= 20 ? ", drag the ends to change the length" : ""}">${((dr.end - dr.start) / tl.span) * laneWidth() >= 20 ? '<div class="h l"></div><div class="h r"></div>' : ""}</div>`
+            ? barHtml(L.id, dr.start, dr.end, `${L.type === "image" ? "appears" : "draws on"} ${dr.start.toFixed(2)}–${dr.end.toFixed(2)}s: drag to move, drag the ends to change the length`)
             : "";
         // after it's drawn: a thin line while it stays on screen, ◀ = where it ends (drag; double-click: no end)
         const cutHead = L.in != null && L.in > startOf(L) + 1e-6
@@ -270,12 +270,13 @@ function barDrag(e, b) {
   // the middle moves every selected layer in time (draw-on + keyframes); an end handle stretches / shrinks the
   // draw-on of every selected layer by the same amount (each keeps its own start / end, never past the other)
   const group = part === "m" ? selectedLayers() : selectedLayers().filter((G) => G.draw && G.type !== "flip");
-  const orig = new Map(group.map((L) => [L.id, JSON.stringify(L)]));
+  const orig = new Map((foldOf(layer(id)) ? selectedLayers() : group).map((L) => [L.id, JSON.stringify(L)]));
   const earliest = Math.min(...group.map(startOf));
   const t0 = xToTime(e.clientX);
   const L = layer(id);
-  const s0 = L.draw.start,
-    e0 = L.draw.end;
+  const folded = !!foldOf(L), fs = folded ? S.layers.filter((M) => M.group === L.group) : []; // (one bar for all of them)
+  const s0 = folded ? Math.min(...fs.map(startOf)) : L.draw.start;
+  const e0 = folded ? Math.max(s0, ...fs.map((M) => (M.draw ? M.draw.end : startOf(M)))) : L.draw.end;
   const targets = snapTargets(new Set(group.map((G) => G.id)));
   const song = part === "m" && selAudio && music() ? { m: music(), s0: music().start_at } : null; // the song comes along
   const edges0 = group.flatMap((G) => [startOf(G), ...(G.draw ? [G.draw.end] : []), ...(G.out != null ? [G.out] : [])]);
@@ -290,6 +291,15 @@ function barDrag(e, b) {
         d += magnet(edges0.map((x) => x + d), targets, ev);
         group.forEach((G) => shiftTime(G, Math.max(-earliest, d)));
         if (song) (song.m.start_at = +(song.s0 - snap(Math.max(-earliest, d))).toFixed(4)), drawWave();
+      } else if (folded) { // stretch: every layer keeps its place in the drawing, all of it faster or slower
+        const at = part === "l" ? s0 : e0, pin = part === "l" ? e0 : s0;
+        d += magnet([at + d], targets, ev);
+        const to = part === "l" ? clamp(at + d, 0, pin - 1 / fps()) : Math.max(pin + 1 / fps(), at + d);
+        if (Math.abs(at - pin) > 1e-6) for (const G of fs) {
+          const ref = G.follow_ref; // (where it's pinned to its surface stays)
+          mapTimes(G, (x) => (x > e0 + 1e-6 ? x + (part === "r" ? to - at : 0) : Math.max(0, pin + ((x - pin) * (to - pin)) / (at - pin))));
+          if (ref != null) G.follow_ref = ref;
+        }
       } else if (part === "l") {
         d += magnet([s0 + d], targets, ev);
         for (const G of group) G.draw.start = snap(Math.min(G.draw.end, Math.max(0, G.draw.start + d)));
@@ -337,6 +347,12 @@ const kref = (id, t) => `${id}|${+t.toFixed(4)}`;
 let lastRow = null, lastKey = null;
 const rowIds = () => [...$("tl-rows").querySelectorAll(".trow[data-id]")].map((r) => r.dataset.id); // one per row shown
 const rowOrder = () => [...S.layers].reverse().map((L) => L.id); // top of the timeline first
+// a bar with its two stretch handles. On a bar too small to hold them they sit just outside it, so it can always be
+// stretched again.
+function barHtml(id, a, b, title) {
+  const w = (Math.max(0, b - a) / tl.span) * laneWidth();
+  return `<div class="bar ${w < 24 ? "tiny" : ""}" data-id="${id}" style="left:${laneX(a)}px;width:${w}px" title="${title}"><div class="h l"></div><div class="h r"></div></div>`;
+}
 // a folded group's row: when its first layer starts to when its last one is drawn (drag it to move them all)
 function foldRow(L) {
   const Ls = S.layers.filter((M) => M.group === L.group);
@@ -344,7 +360,7 @@ function foldRow(L) {
   const out = Ls.every((M) => M.out != null) ? Math.max(...Ls.map((M) => M.out)) : Math.max(S.duration, tl.span);
   const px = (t) => (t / tl.span) * laneWidth(), c = groupColor(L.group);
   const on = Ls.some((M) => M.visible !== false), locked = Ls.every((M) => M.locked);
-  return `<div class="trow folded ${sels.has(L.id) ? "sel" : ""}" data-id="${L.id}" style="--lc:${c}"><div class="nm"><span class="eye ${on ? "" : "off"}" data-eye="${L.id}" title="Show / hide all of them">${ICON.eye}</span><span class="eye ${locked ? "" : "off"}" data-lock="${L.id}" title="Lock all of them">${ICON.lock}</span><span class="lbl" style="background:${c}"></span><span class="fold" data-fold="${L.group}" title="Open it: show its ${Ls.length} layers">▸</span><span class="lname">${esc(foldOf(L))}</span><span class="hint">${Ls.length}</span></div><div class="lane"><div class="hold" style="left:${laneX(b)}px;width:${Math.max(0, px(out - b))}px"></div><div class="bar" data-id="${L.id}" style="left:${laneX(a)}px;width:${Math.max(4, px(b - a))}px" title="${Ls.length} layers, ${a.toFixed(2)}–${b.toFixed(2)}s: drag to move them all"></div></div></div>`;
+  return `<div class="trow folded ${sels.has(L.id) ? "sel" : ""}" data-id="${L.id}" style="--lc:${c}"><div class="nm"><span class="eye ${on ? "" : "off"}" data-eye="${L.id}" title="Show / hide all of them">${ICON.eye}</span><span class="eye ${locked ? "" : "off"}" data-lock="${L.id}" title="Lock all of them">${ICON.lock}</span><span class="lbl" style="background:${c}"></span><span class="fold" data-fold="${L.group}" title="Open it: show its ${Ls.length} layers">▸</span><span class="lname">${esc(foldOf(L))}</span><span class="hint">${Ls.length}</span></div><div class="lane"><div class="hold" style="left:${laneX(b)}px;width:${Math.max(0, px(out - b))}px"></div>${barHtml(L.id, a, b, `${Ls.length} layers, ${a.toFixed(2)}–${b.toFixed(2)}s: drag to move them all, drag the ends to make the whole drawing faster or slower`)}</div></div>`;
 }
 function rowDown(e, id) {
   if (e.button !== 0) return;

@@ -43,7 +43,7 @@ function layerMenu(e) {
       const v = prompt("Layer name:", L.name);
       if (v) edit(() => (L.name = v));
     }],
-    n === 1 && !(L && L.matte) && ["Layer effects…", "", () => openFxWin()],
+    fxWinLayers().length > 0 && ["Layer effects…", "Shift+F3", () => openFxWin()],
     ["Track to footage…", "M", () => startPointTrack(L)],
     n === 1 && trackerOf(L) && ["Unpin from the tracker", "", () => stopPointTrack(L)],
     n === 1 && L.type === "image" && !L.seq && ["Remove background…", "", () => openBgDialog(L)],

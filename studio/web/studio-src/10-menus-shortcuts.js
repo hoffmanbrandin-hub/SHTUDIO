@@ -79,7 +79,6 @@ const MENUS = [
     ["Clear beat markers", "", () => clearMarkers(true)],
     ["Clear all markers", "", () => clearMarkers(false)],
   ]],
-  // (the coming FX browser grows out of this menu: callouts, exits & loops, filters, text animations, spotlight)
   ["Effects", [
     ["Layer effects…", "", () => openFxWin()],
     ["Spotlight (darken around a spot)", "", () => addSpotlight()],
@@ -90,8 +89,7 @@ const MENUS = [
     } }],
     ["Heroes from Dolly (outline, glow, in front)…", "", () => openHeroes()],
     "-",
-    ["Browse effects, callouts & icons", "", () => wins.get("fx").show()],
-    ["Assets: callouts, animations, icons…", "", () => openAssets()],
+    ["Assets: callouts, text animations, icons…", "", () => openAssets()],
   ]],
   ["Camera", [
     ...["Impact shake", "Zoom punch", "Slow push in", "Slow pull out", "Whip pan left", "Whip pan right", "Handheld drift", "Dutch tilt", "Straighten (undo tilt)"].map((n) => [n, "", () => addCamPreset(n)]),
@@ -329,7 +327,7 @@ for (const panel of [$("props"), $("fxwin")]) panel.addEventListener("pointerdow
     if (!el) return;
     const step = +el.step || 0.01;
     const v = +(Math.round((lo + clamp((m.clientX - r.left) / r.width, 0, 1) * (hi - lo)) / step) * step).toFixed(4);
-    if (+el.value === v) return;
+    if (el.value !== "" && +el.value === v) return; // (empty: "mixed", so even 0 is a change)
     el.value = v;
     el.dispatchEvent(new Event("change", { bubbles: true }));
   };

@@ -11,7 +11,7 @@
 
 ## Game content
 {NAME} ships **no game art**. Deadlock icons are downloaded to the user's own PC from the community Deadlock wiki
-(deadlock.wiki) when the user asks for them ({NAME} ▸ File ▸ Assets ▸ Deadlock icons). Using them is subject to
+(deadlock.wiki) when the user asks for them ({NAME} ▸ Effects ▸ Assets ▸ Icons). Using them is subject to
 the wiki's and Valve's terms. Sounds from Freesound keep their own Creative Commons licences, and the Sounds app
 records each one.
 

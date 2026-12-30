@@ -24,7 +24,7 @@ Your Deadlock clips sorted into one folder per hero, so you can grab every Haze 
 ## Options
 `python clipsort.py [folder] [-o hero-folders] [--dry-run] [--calibrate] [--undo] [--no-icons]`
 
-- **Hero icons:** it uses the wiki hero icons from Studio's Assets ▸ Deadlock icons. If they aren't downloaded yet, it downloads them itself.
+- **Hero icons:** it uses the wiki hero icons from Studio's Assets ▸ Icons. If they aren't downloaded yet, it downloads them itself.
 - **Calibration and folders:** kept in `~/.shtudio-sort.json`.
 - **What it learned:** kept in `Clips by hero/.shtudio-sort/`.
 - **Tests:** `python -m pytest -q tests` (fake clips with a 12-portrait top bar).

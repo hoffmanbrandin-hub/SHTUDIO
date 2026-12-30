@@ -10,7 +10,7 @@ How it works
   * Each clip is read at 15 %, 50 % and 85 % (two more frames if those disagree). In each frame the top bar's
     portraits are cut out (where you marked them once with calibrate.py), the highlighted one (yours) is found,
     and it's compared with the looks it knows: the hero icons from the Deadlock wiki (the same ones Studio's
-    Assets ▸ Deadlock icons uses) plus every look you've taught it.
+    Assets ▸ Icons uses) plus every look you've taught it.
   * Your clips are never moved or copied. Each hero folder gets a *hard link* to the clip: it shows up like a
     normal file, takes no extra space, and Medal keeps its library as it was. (On another drive it copies instead.)
   * A look it doesn't know (a mod skin, a new hero) goes into "_New look 1", "_New look 2"... with a look.png

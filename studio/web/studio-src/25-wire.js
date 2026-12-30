@@ -1,8 +1,8 @@
 
-// ------------------------------------------------------------------ 25. the FX & Assets and Graph windows
+// ------------------------------------------------------------------ 25. the Assets and Graph windows
 // The two panels (23, 24) mounted in the window manager (22): docked, floating or popped out on a second screen.
 const fxEl = document.createElement("div");
-const fxWin = makeWin({ id: "fx", title: "FX & Assets", key: "F3", icon: "fx", dock: "left", w: 360, h: 560, body: fxEl,
+const fxWin = makeWin({ id: "fx", title: "Assets", key: "F3", icon: "assets", dock: "left", w: 360, h: 560, body: fxEl,
   onShow: () => (fxEl.firstChild ? refreshFxBrowser() : buildFxBrowser(fxEl)) });
 addWinRefresh((why) => why !== "seek" && refreshFxBrowser(), "fx"); // (nothing in it depends on the playhead)
 const grEl = document.createElement("div");

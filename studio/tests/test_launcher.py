@@ -208,7 +208,7 @@ def test_launcher_page(tmp_path):
 
 
 def test_windows_left_open_come_back_filled(server):
-    """FX & Assets and Graph left open: after a reload (or opening another project) they're filled in, not empty."""
+    """Assets and Graph left open: after a reload (or opening another project) they're filled in, not empty."""
     _, r = post(server, "/api/new_scene", {"name": "Re", "width": 640, "height": 360})
     url = f"{server}/static/studio.html?folder={urllib.parse.quote(r['folder'])}&grab={r['grab']}"
 

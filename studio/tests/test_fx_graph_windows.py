@@ -1,4 +1,4 @@
-"""The FX & Assets and Graph windows: F3 / F4 open them, they work docked and popped out."""
+"""The Assets and Graph windows: F3 / F4 open them, they work docked and popped out."""
 import asyncio
 
 from conftest import post
@@ -43,7 +43,7 @@ def test_fx_and_graph_windows(server):
             gr = pg.locator('.win[data-win="graph"]')
             await gr.wait_for(state="visible")
             assert await gr.locator("canvas").count() >= 1
-            # pop the FX window out and apply from there (the scene in the main window changes)
+            # pop the Assets window out and apply from there (the scene in the main window changes)
             async with ctx.expect_page() as pop:
                 await fx.locator('[data-act="pop"], .wpop, button[title*="Pop"]').first.click()
             q = await pop.value

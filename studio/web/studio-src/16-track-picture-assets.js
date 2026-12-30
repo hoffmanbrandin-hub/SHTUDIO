@@ -534,43 +534,7 @@ $("vec-go").onclick = async () => {
   toast(`${r.shapes.length} shapes made (grouped; the picture is hidden). Ctrl+Shift+G ungroups them to animate each one.`);
 };
 
-// ---- Assets: your own reusable animations (saved in the library, shared by every scene)
-async function openAssets() {
-  const r = await post("/api/assets", { action: "list" });
-  paintAssets(r.assets || []);
-  $("assetdlg").showModal();
-}
-function paintAssets(list) {
-  const item = (a) =>
-    `<div class="asset"><b>${esc(a.name)}</b><span class="hint">${a.layers} layer${a.layers === 1 ? "" : "s"} · ${(+a.length).toFixed(1)}s</span><button data-ains="${esc(a.name)}" class="go">Insert</button>${a.builtin ? "" : `<button data-adel="${esc(a.name)}" class="ib" title="Delete this asset">${ICON.trash}</button>`}</div>`;
-  const mine = list.filter((a) => !a.builtin), kit = list.filter((a) => a.builtin);
-  $("asset-list").innerHTML =
-    `<h4 class="ash">Yours</h4>` +
-    (mine.length ? mine.map(item).join("") : `<p class="hint">None yet. Select some layers (e.g. a map icon and its highlight circle), then Save selected layers as asset.</p>`) +
-    (kit.length ? `<h4 class="ash">Callout pack</h4>` + kit.map(item).join("") : "");
-}
-$("asset-close").onclick = () => $("assetdlg").close();
-$("asset-save").onclick = () => saveAssetPrompt();
-$("asset-list").addEventListener("click", async (e) => {
-  const ins = e.target.closest("[data-ains]"), del = e.target.closest("[data-adel]");
-  if (del) {
-    if (!confirm(`Delete the asset “${del.dataset.adel}”?`)) return;
-    const r = await post("/api/assets", { action: "delete", name: del.dataset.adel });
-    return paintAssets(r.assets || []);
-  }
-  if (!ins) return;
-  const r = await post("/api/assets", { action: "load", name: ins.dataset.ains, at: snap(T), folder: FOLDER, grab: GRAB });
-  if (r.error) return toast("⚠ " + esc(r.error));
-  $("assetdlg").close();
-  const group = newId().slice(0, 8);
-  edit(() => {
-    const made = r.layers.map((L) => ({ ...L, id: newId(), ...(r.layers.length > 1 ? { group } : {}) }));
-    S.layers.push(...made);
-    sels = new Set(made.map((M) => M.id));
-    sel = made.at(-1).id;
-  });
-  toast(`“${esc(ins.dataset.ains)}” added at ${timecode(snap(T))}. Drag it into place; Ctrl+Shift+G ungroups it to tweak one part.`);
-});
+// ---- Assets: your own reusable animations (saved in the library, shared by every scene; the Assets window, 23, lists them)
 async function saveAssetPrompt() {
   const Ls = selectedLayers();
   if (!Ls.length) return toast("Select the layers to save as an asset first.");
@@ -578,70 +542,15 @@ async function saveAssetPrompt() {
   if (!name) return;
   const r = await post("/api/assets", { action: "save", name, layers: Ls, folder: FOLDER, grab: GRAB });
   if (r.error) return toast("⚠ " + esc(r.error));
-  if ($("assetdlg").open) paintAssets(r.assets);
+  fxbData.assets = r.assets || [];
+  fxbRenderAll();
   toast(`Saved “${esc(name)}” to your assets (Effects ▸ Assets to use it in any scene).`);
 }
 
-// ---- Deadlock icons (downloaded on this PC from deadlock.wiki: kitfetch.py) — click one to add it at the playhead
-let iconSets = {}, iconSet = "heroes";
-const SET_LABEL = { heroes: "Heroes", items: "Items", abilities: "Abilities", "hero cards": "Hero cards" };
-document.querySelectorAll(".atab").forEach(
-  (b) =>
-    (b.onclick = () => {
-      document.querySelectorAll(".atab").forEach((x) => x.classList.toggle("on", x === b));
-      $("asset-anim").hidden = b.dataset.tab !== "anim";
-      $("asset-icons").hidden = b.dataset.tab !== "icons";
-      if (b.dataset.tab === "icons") loadIcons();
-    }),
-);
-async function loadIcons() {
-  const r = await post("/api/kit", { action: "list" });
-  iconSets = r.sets || {};
-  if (!iconSets[iconSet]) iconSet = Object.keys(iconSets)[0] || "heroes";
-  paintIcons();
-}
-function paintIcons() {
-  const have = Object.keys(iconSets).length;
-  $("icon-sets").innerHTML = Object.keys(SET_LABEL)
-    .filter((k) => iconSets[k])
-    .map((k) => `<button type="button" data-set="${k}" class="${k === iconSet ? "on" : ""}">${SET_LABEL[k]} <span class="hint">${iconSets[k].length}</span></button>`)
-    .join("");
-  const q = $("icon-q").value.trim().toLowerCase();
-  const list = (iconSets[iconSet] || []).filter((n) => !q || n.toLowerCase().includes(q));
-  $("icon-grid").innerHTML = list
-    .slice(0, 400)
-    .map((n) => `<button type="button" data-icon-name="${esc(n)}" title="${esc(n)}"><img loading="lazy" src="/kit/${encodeURIComponent(iconSet)}/${encodeURIComponent(n)}" alt=""><span>${esc(n.replace(/\.\w+$/, ""))}</span></button>`)
-    .join("");
-  $("icon-note").innerHTML = have
-    ? `From the Deadlock community wiki, for your own videos. <a href="#" id="icon-fetch">Check for new icons</a>`
-    : `No icons yet. <button type="button" id="icon-fetch" class="go">Download Deadlock icons</button> Heroes, items and abilities from deadlock.wiki (a few minutes, about 50 MB; only once).`;
-}
-$("icon-q").oninput = paintIcons;
-$("asset-icons").addEventListener("click", async (e) => {
-  const set = e.target.closest("[data-set]"), ic = e.target.closest("[data-icon-name]"), fetchBtn = e.target.closest("#icon-fetch");
-  if (set) return (iconSet = set.dataset.set), paintIcons();
-  if (fetchBtn) {
-    e.preventDefault();
-    $("assetdlg").close();
-    return fetchIcons();
-  }
-  if (!ic) return;
-  const r = await post("/api/kit", { action: "insert", set: iconSet, name: ic.dataset.iconName, folder: FOLDER, grab: GRAB });
-  if (r.error) return toast("⚠ " + esc(r.error));
-  $("assetdlg").close();
-  const big = iconSet === "hero cards";
-  addLayer("image", ic.dataset.iconName.replace(/\.\w+$/, ""), {
-    ...surfaceStick(),
-    src: r.src,
-    w_pct: big ? 16 : 7,
-    anchor: [50, 50],
-    draw: { start: snap(T), end: snap(T + 0.25), ease: "back", mode: "pop" },
-  });
-  toast(`Added ${esc(ic.dataset.iconName.replace(/\.\w+$/, ""))} at ${timecode(snap(T))}.`);
-});
+// ---- Deadlock icons, downloaded onto this PC from deadlock.wiki (kitfetch.py); the Assets window lists them
 async function fetchIcons() {
   toast("Downloading Deadlock icons…", 0);
   const r = await post("/api/kit", { action: "fetch" });
   if (r.error) return toast("⚠ " + esc(r.error));
-  pollJob(r.job, "Downloading Deadlock icons…", (j) => `✓ Deadlock icons: ${esc(j.stage)}. Assets ▸ Deadlock icons.`);
+  pollJob(r.job, "Downloading Deadlock icons…", (j) => (fxbLoadIcons(), `✓ Deadlock icons: ${esc(j.stage)}. They're in Assets ▸ Icons.`));
 }

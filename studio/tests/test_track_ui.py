@@ -129,10 +129,16 @@ def test_track_picture_tools_and_assets(server, tmp_path):
             await pg.wait_for_function("document.getElementById('toast').textContent.includes('Saved')")
             await pg.click("#tc"); await pg.keyboard.press("Control+a"); await pg.keyboard.type("1"); await pg.keyboard.press("Enter")
             await pg.evaluate("window.studioTest.openAssets()")
-            await pg.click("[data-ains='Dot ping']")
+            mine = pg.locator('.win[data-win="fx"] .fxb-list [data-id="asset:Dot ping"]')
+            await mine.dblclick()
             await pg.wait_for_function(f"window.studioTest.layers().length === {len(Ls) + len(shapes)}")
             new = (await layers())[-len(shapes):]
             assert min(L["draw"]["start"] for L in new) == pytest.approx(1)
+            # and delete it from the list (your own ones only)
+            assert await pg.locator('.win[data-win="fx"] .del').count() == 1
+            await mine.hover()
+            await mine.locator(".del").click()
+            await mine.wait_for(state="detached")
             assert not errs, errs
             await b.close()
 

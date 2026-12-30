@@ -3,18 +3,24 @@ function row(label, inner, extra = "") {
   // (extra in one box: "soft <input>" is text + input, which the grid would otherwise split onto two lines)
   return `<div class="row"><span>${label}</span>${inner}<span class="rx">${extra}</span></div>`;
 }
-const num = (id, v, step = 0.1) => `<input type="number" id="${id}" value="${+(+v).toFixed(3)}" step="${step}">`;
+// (a value of null: the selected layers differ. The box is empty and says "mixed"; a new value goes to all of them)
+const num = (id, v, step = 0.1, attrs = "") =>
+  `<input type="number" id="${id}" ${v === null ? `placeholder="mixed"` : `value="${+(+v).toFixed(3)}"`} step="${step}" ${attrs}>`;
 // a number with a little slider beside it (drag the slider or type; one drag = one undo step)
-const numS = (id, v, step, min, max) =>
-  `<span class="numsl">${num(id, v, step)}<span class="sl" data-for="${id}" data-min="${min}" data-max="${max}"><i style="width:${clamp(((+v - min) / (max - min)) * 100, 0, 100)}%"></i></span></span>`;
+const numS = (id, v, step, min, max, attrs) =>
+  `<span class="numsl">${num(id, v, step, attrs)}<span class="sl ${v === null ? "mixed" : ""}" data-for="${id}" data-min="${min}" data-max="${max}"><i style="width:${v === null ? 0 : clamp(((+v - min) / (max - min)) * 100, 0, 100)}%"></i></span></span>`;
+// what several layers have in common: the value they all share, or null when they differ
+const shared = (vs) => (vs.every((v) => Object.is(v, vs[0])) ? vs[0] : null);
+// beside a colour box when the layers' colours differ (the box shows the first one's; clicking gives them all that one)
+const mixedBtn = (vs, attrs) =>
+  shared(vs) === null ? `<button class="mixbtn" ${attrs} title="They have different colours. Pick one, or click to give them all the colour shown">mixed</button>` : "";
 const easeSel = (id, v) =>
   `<select id="${id}">${Object.keys(EASES)
     .map((e) => `<option value="${e}" ${e === v ? "selected" : ""}>${EASE_NAMES[e]}</option>`)
     .join("")}${parseCurve(v) ? `<option value="${v}" selected>custom curve</option>` : ""}</select>`;
 const curveBtn = (id) => `<button class="ib curvebtn" data-curve="${id}" title="Edit the ease as a curve">${ICON.curve}</button>`;
-function kbtns(L, p) {
-  const has = ((L.keys || {})[p] || []).length > 0;
-  const here = keyIndex(L, p) >= 0;
+const kbtns = (L, p) => keyBtns(p, ((L.keys || {})[p] || []).length > 0, keyIndex(L, p) >= 0);
+function keyBtns(p, has, here) {
   return `<span class="kbtns"><button data-kprev="${p}" title="Previous keyframe">◂</button><button class="kbtn ${has ? "has" : ""} ${here ? "here" : ""}" data-key="${p}" title="${here ? "Remove" : "Add"} keyframe at the playhead">◆</button><button data-knext="${p}" title="Next keyframe">▸</button></span>`;
 }
 
@@ -23,6 +29,7 @@ function renderMulti(el) {
   const Ls = selectedLayers();
   const nonImage = Ls.filter((L) => L.type !== "image");
   const strokes = Ls.filter((L) => L.type === "stroke");
+  const colours = nonImage.map((L) => L.color || "#ffffff");
   el.innerHTML = `<h3>${Ls.length} layers selected</h3>
     <p class="hint">Ctrl/Shift+click adds or removes a layer. Drag any of them (canvas or timeline bar) to move them all.
     ${Ls.every((L) => L.group && L.group === Ls[0].group) ? "Grouped: Ctrl+Shift+G ungroups." : "Ctrl+G groups them."}
@@ -37,9 +44,12 @@ function renderMulti(el) {
     <h3>Arrange</h3>
     ${alignRow()}
     <h3>Look</h3>
-    ${nonImage.length ? row("Colour", `<input type="color" id="mu-color" value="${nonImage[0].color || "#ffffff"}">`) : ""}
+    ${nonImage.length ? row("Colour", `<input type="color" id="mu-color" value="${colours[0]}">`, mixedBtn(colours, `id="mu-colorall"`)) : ""}
+    ${strokes.length ? row("Width", numS("mu-width", shared(strokes.map((L) => L.width_pct)), 0.05, 0.05, 5)) : ""}
+    ${row("Opacity", numS("mu-opacity", shared(Ls.map((L) => +state(L, T).opacity.toFixed(3))), 0.05, 0, 1))}
     ${row("Glow", `<span class="kbtns"><button id="mu-glow-on">on</button><button id="mu-glow-off">off</button></span>`)}
     ${strokes.length ? row("Line", `<select id="mu-dash"><option value="">(mixed)</option>${["solid", "dashed", "dotted"].map((d) => `<option>${d}</option>`).join("")}</select>`) : ""}
+    <button class="fxopen" title="Glow, blur, outline, gradient…: change them on all the selected layers together (Shift+F3)"><b>fx</b> Layer effects…</button>
     <h3>Styles (applied to each)</h3>
     <div class="styles">${Object.keys(STYLES)
       .map((n) => `<button data-mstyle="${n}">${n}</button>`)
@@ -76,7 +86,12 @@ function renderMulti(el) {
     const v = $("mu-follow").value;
     if (v !== "__mixed") all((L) => repin(L, v || null));
   });
-  on("mu-color", "change", () => all((L) => L.type !== "image" && (L.color = $("mu-color").value)));
+  for (const [id, ev] of [["mu-color", "change"], ["mu-colorall", "click"]])
+    on(id, ev, () => all((L) => L.type !== "image" && (L.color = $("mu-color").value)));
+  // (an emptied box changes nothing)
+  on("mu-width", "change", () => $("mu-width").value && all((L) => L.type === "stroke" && (L.width_pct = Math.max(0.02, +$("mu-width").value))));
+  on("mu-opacity", "change", () => $("mu-opacity").value && all((L) => setProp(L, "opacity", clamp(+$("mu-opacity").value, 0, 1))));
+  el.querySelector(".fxopen").onclick = () => openFxWin();
   on("mu-glow-on", "click", () => all((L) => (L.glow ||= { ...GLOW })));
   on("mu-glow-off", "click", () => all((L) => delete L.glow));
   on("mu-dash", "change", () => $("mu-dash").value && all((L) => L.type === "stroke" && (L.dash = $("mu-dash").value)));
@@ -445,6 +460,16 @@ function removeSel() {
   });
 }
 
+// a new effect of this type, with its default settings
+const newFx = (type) => ({ id: newId(), type, on: true, ...Object.fromEntries(Object.entries(FX[type].params).map(([p, spec]) => [p, spec.def])) });
+function dropFxKeys(L, id) {
+  for (const k of keyProps(L)) if (k.startsWith(`fx.${id}.`)) delete L.keys[k];
+}
+function removeFx(L, id) {
+  L.filters = L.filters.filter((f) => f.id !== id);
+  dropFxKeys(L, id);
+  if (!L.filters.length) delete L.filters;
+}
 // ---- Filters section: the stack in order (top runs first), each with its settings; any number can be keyframed
 function filtersHtml(L) {
   const groups = {};
@@ -460,7 +485,7 @@ function filtersHtml(L) {
         .map(([p, spec]) =>
           spec.type === "color"
             ? row(spec.label, `<input type="color" data-fxc="${f.id}.${p}" value="${f[p]}">`)
-            : row(spec.label, `<span class="numsl"><input type="number" id="fx-${f.id}-${p}" data-fx="${f.id}.${p}" value="${+(+fxVal(L, f, p, T)).toFixed(3)}" step="${spec.step}" min="${spec.min}" max="${spec.max}"><span class="sl" data-for="fx-${f.id}-${p}" data-min="${spec.min}" data-max="${spec.max}"><i style="width:${clamp(((+fxVal(L, f, p, T) - spec.min) / (spec.max - spec.min)) * 100, 0, 100)}%"></i></span></span>`, kbtns(L, `fx.${f.id}.${p}`)),
+            : row(spec.label, numS(`fx-${f.id}-${p}`, fxVal(L, f, p, T), spec.step, spec.min, spec.max, `data-fx="${f.id}.${p}" min="${spec.min}" max="${spec.max}"`), kbtns(L, `fx.${f.id}.${p}`)),
         )
         .join("");
       return `<div class="fxitem ${f.on === false ? "off" : ""}"><div class="fxhead"><label title="On / off"><input type="checkbox" data-fxon="${f.id}" ${f.on !== false ? "checked" : ""}> ${d.name}</label><span class="kbtns"><button data-fxmove="${i},-1" title="Run earlier">${ICON.up}</button><button data-fxmove="${i},1" title="Run later">${ICON.down}</button><button data-fxdel="${f.id}" title="Remove">${ICON.trash}</button></span></div>${rows}</div>`;
@@ -476,9 +501,7 @@ function wireFilters(el, L) {
     add.onchange = () => {
       const type = add.value;
       if (!type) return;
-      const f = { id: newId(), type, on: true };
-      for (const [p, spec] of Object.entries(FX[type].params)) f[p] = spec.def;
-      edit(() => (L.filters ||= []).push(f));
+      edit(() => (L.filters ||= []).push(newFx(type)));
     };
   el.querySelectorAll("[data-fx]").forEach(
     (inp) =>
@@ -497,14 +520,7 @@ function wireFilters(el, L) {
   );
   el.querySelectorAll("[data-fxon]").forEach((c) => (c.onchange = () => edit(() => (fxById(c.dataset.fxon).on = c.checked))));
   el.querySelectorAll("[data-fxdel]").forEach(
-    (b) =>
-      (b.onclick = () =>
-        edit(() => {
-          const id = b.dataset.fxdel;
-          L.filters = L.filters.filter((f) => f.id !== id);
-          for (const k of keyProps(L)) if (k.startsWith(`fx.${id}.`)) delete L.keys[k];
-          if (!L.filters.length) delete L.filters;
-        })),
+    (b) => (b.onclick = () => edit(() => removeFx(L, b.dataset.fxdel))),
   );
   el.querySelectorAll("[data-fxmove]").forEach(
     (b) =>

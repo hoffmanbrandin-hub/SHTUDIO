@@ -246,8 +246,8 @@ async def main():
         await pg.evaluate("window.studioTest.openAssets()"); await pg.wait_for_timeout(300)
         for name in ["Damage number", "Map ping", "Label"]:
             await pg.evaluate("window.studioTest.openAssets()"); await pg.wait_for_timeout(200)
-            await pg.click(f'#asset-list button[data-ains="{name}"]'); await pg.wait_for_timeout(300)
-        await pg.evaluate("document.getElementById('assetdlg').open && document.getElementById('assetdlg').close()")
+            await pg.dblclick(f'.win[data-win="fx"] .fxb-list [data-id="asset:{name}"]'); await pg.wait_for_timeout(300)
+        await pg.evaluate("window.studioTest.wins().fx !== 'hidden' && document.querySelector('[data-winbtn=fx]').click()")
         # --- every layer selected in turn: its whole properties panel + its right-click menu
         ids = await pg.evaluate("window.studioTest.scene().layers.map(L => [L.id, L.type, L.name])")
         print("layers:", ids)

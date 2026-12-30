@@ -28,6 +28,7 @@ const app = await electron.launch({
 });
 const main = app.process(); // (now: it can't be asked for once Playwright has lost the app)
 const errs = [];
+const dbg = (...a) => fs.appendFileSync('dbg.txt', a.join(' ') + '\n');
 app.on("window", (w) => (w.on("pageerror", (e) => errs.push(String(e))), w.on("dialog", () => {}))); // (dialogs: the app asks, not Playwright)
 try {
   const launcher = await app.firstWindow();
@@ -140,15 +141,15 @@ try {
     for (let i = 0; i < 6 && main.exitCode === null; i++) {
       if (process.platform === "win32") {
         const ps = (c) => { const r = spawnSync("powershell", ["-NoProfile", "-c", c], { encoding: "utf-8", maxBuffer: 64e6 }); return (r.stdout + r.stderr).trim(); };
-        console.log("WIN", i, ps("Get-Process shtudio | ForEach-Object { \"$($_.Id) resp=$($_.Responding) h=$($_.MainWindowHandle) '$($_.MainWindowTitle)' cpu=$($_.CPU)\" }"));
-        if (i < 3) console.log("SHOT" + i + " " + ps("Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height; $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $m = New-Object System.IO.MemoryStream; $i.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg); [Convert]::ToBase64String($m.ToArray())"));
+        dbg("WIN", i, ps("Get-Process shtudio | ForEach-Object { \"$($_.Id) resp=$($_.Responding) h=$($_.MainWindowHandle) '$($_.MainWindowTitle)' cpu=$($_.CPU)\" }"));
+        if (i < 3) dbg("SHOT" + i + " " + ps("Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height; $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $m = New-Object System.IO.MemoryStream; $i.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg); [Convert]::ToBase64String($m.ToArray())"));
         const k = spawnSync("taskkill", ["/PID", String(main.pid)], { encoding: "utf-8" });
-        console.log("KILL", k.stdout.trim(), k.stderr.trim());
+        dbg("KILL", k.stdout.trim(), k.stderr.trim());
       }
       else process.kill(main.pid, "SIGTERM");
       await new Promise((r) => setTimeout(r, 1500));
     }
 }
 await until("closing it stops the server", async () => (main.exitCode !== null || main.signalCode !== null) && !(await fetch(home + "/api/state").then(() => true, () => false)), 15);
-try { console.log("QUITLOG\n" + fs.readFileSync(path.join(os.tmpdir(), "quit.log"), "utf-8").split("\n").slice(-9).join("\n")); } catch { console.log("QUITLOG none"); }
+try { dbg("QUITLOG\n" + fs.readFileSync(path.join(os.tmpdir(), "quit.log"), "utf-8").split("\n").slice(-9).join("\n")); } catch { dbg("QUITLOG none"); }
 process.exit();

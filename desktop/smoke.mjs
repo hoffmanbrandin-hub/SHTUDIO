@@ -26,6 +26,7 @@ const app = await electron.launch({
   ...(exe ? { executablePath: path.resolve(exe), args: [profile] } : { args: [here, profile, ...(process.platform === "linux" ? ["--no-sandbox"] : [])] }),
   env: { ...process.env, SHTUDIO_PORT: String(PORT), SHTUDIO_LIBRARY: lib },
 });
+const main = app.process(); // (now: it can't be asked for once Playwright has lost the app)
 const errs = [];
 app.on("window", (w) => (w.on("pageerror", (e) => errs.push(String(e))), w.on("dialog", () => {}))); // (dialogs: the app asks, not Playwright)
 try {
@@ -132,14 +133,22 @@ try {
 } catch (e) {
   ok("smoke test ran to the end", false, e.stack);
 } finally {
-  const ps = (l) => process.platform === "win32" && console.log("PS " + l + "\n" + spawnSync("powershell", ["-NoProfile", "-c", "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'shtudio|python|ffmpeg' } | ForEach-Object { $s = \"$($_.ProcessId) <- $($_.ParentProcessId) $($_.CommandLine)\"; $s.Substring(0, [Math]::Min(170, $s.Length)) }"], { encoding: "utf-8" }).stdout);
-  ps("before close");
-  try { console.log("UPD", JSON.stringify(await app.windows()[0].evaluate(() => window.shtudioDesktop.update()))); } catch (e) { console.log("UPD", String(e).slice(0, 300)); }
-  const c0 = Date.now();
-  const how = await Promise.race([app.close().then(() => "closed", (e) => "threw " + e), new Promise((r) => setTimeout(() => r("TIMEOUT"), 15000))]);
-  console.log("CLOSE", how, Date.now() - c0, "ms");
-  ps("after close");
+  await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 15000))]);
+  // Playwright can lose the app during the export; its close() then does nothing. Close the windows from outside instead,
+  // like pressing their X (the app has to quit by itself: nothing is forced here).
+  if (main.exitCode === null && main.signalCode === null)
+    for (let i = 0; i < 6 && main.exitCode === null; i++) {
+      if (process.platform === "win32") {
+        const ps = (c) => { const r = spawnSync("powershell", ["-NoProfile", "-c", c], { encoding: "utf-8", maxBuffer: 64e6 }); return (r.stdout + r.stderr).trim(); };
+        console.log("WIN", i, ps("Get-Process shtudio | ForEach-Object { \"$($_.Id) resp=$($_.Responding) h=$($_.MainWindowHandle) '$($_.MainWindowTitle)' cpu=$($_.CPU)\" }"));
+        if (i < 3) console.log("SHOT" + i + " " + ps("Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height; $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $m = New-Object System.IO.MemoryStream; $i.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg); [Convert]::ToBase64String($m.ToArray())"));
+        const k = spawnSync("taskkill", ["/PID", String(main.pid)], { encoding: "utf-8" });
+        console.log("KILL", k.stdout.trim(), k.stderr.trim());
+      }
+      else process.kill(main.pid, "SIGTERM");
+      await new Promise((r) => setTimeout(r, 1500));
+    }
 }
-const stopped = await until("closing it stops the server", async () => !(await fetch(home + "/api/state").then(() => true, () => false)), 15);
+await until("closing it stops the server", async () => (main.exitCode !== null || main.signalCode !== null) && !(await fetch(home + "/api/state").then(() => true, () => false)), 15);
 try { console.log("QUITLOG\n" + fs.readFileSync(path.join(os.tmpdir(), "quit.log"), "utf-8").split("\n").slice(-9).join("\n")); } catch { console.log("QUITLOG none"); }
 process.exit();

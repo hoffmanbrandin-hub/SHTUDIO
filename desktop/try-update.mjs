@@ -56,7 +56,7 @@ try {
   await until("a progress window shows while it updates", () => look() && seen, 60);
   await wait(2500);
   look();
-  console.log("SHOT " + fs.readFileSync("update-window.jpg").toString("base64"));
+  await new Promise((r) => process.stdout.write("SHOT " + fs.readFileSync("update-window.jpg").toString("base64") + "\n", r)); // (all of it, before going on)
   const ver = () => spawnSync("powershell", ["-NoProfile", "-c", `(Get-Item '${exe}').VersionInfo.ProductVersion`], { encoding: "utf-8" }).stdout.trim();
   await until("the newer version is installed", () => ver().startsWith(next) && ver(), 180);
   await until("and opened again by itself, with its server", async () => (await fetch("http://127.0.0.1:8766/api/state")).ok, 90);

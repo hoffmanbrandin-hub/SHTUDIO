@@ -1,9 +1,13 @@
-# Builds the Windows installer, tries the built app out, and puts the installer on the repo's Releases page.
-# Runs for a version tag (git tag v1.0.0 && git push --tags), or by hand from the Actions tab.
+# Builds the Windows installer, tries the built app out, and puts it on the repo's Releases page, where installed copies
+# find it and update themselves. Run it by hand (Actions tab) with "release" ticked, after raising the version in
+# desktop/package.json, or push a version tag. "try_update" also installs the build and lets it update to a newer one.
 name: desktop
 on:
   push: { tags: ["v*"] }
   workflow_dispatch:
+    inputs:
+      release: { type: boolean, default: false, description: "Release it: every installed copy updates to this" }
+      try_update: { type: boolean, default: false, description: "Also try a real update, old version to new" }
 permissions: { contents: write }
 jobs:
   windows:
@@ -31,9 +35,21 @@ jobs:
         working-directory: desktop
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: Shtudio-Windows, path: "desktop/dist/*.exe\ndesktop/shot.png", if-no-files-found: warn }
-      - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        with: { name: Shtudio-Windows, path: "desktop/dist/Shtudio-Setup-*.exe\ndesktop/shot.png", if-no-files-found: warn }
+      - name: Try a real update
+        if: inputs.try_update
         shell: bash
+        working-directory: desktop
+        run: |
+          npm version --no-git-tag-version 99.0.0
+          npx electron-builder --win nsis --publish never -c.directories.output=dist-next
+          git checkout package.json package-lock.json
+          node try-update.mjs dist dist-next
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v') || (inputs.release && github.ref == 'refs/heads/main')
+        shell: bash
+        working-directory: desktop
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "$GITHUB_REF_NAME" desktop/dist/Shtudio-Setup-*.exe --title "Shtudio $GITHUB_REF_NAME" --generate-notes
+        run: |
+          v="v$(node -p "require('./package.json').version")"
+          gh release create "$v" dist/Shtudio-Setup-*.exe dist/Shtudio-Setup-*.exe.blockmap dist/latest.yml --target "$GITHUB_SHA" --title "Shtudio $v" --generate-notes

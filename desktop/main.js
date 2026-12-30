@@ -5,6 +5,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, net, shell } = r
 const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
+const updates = require("./updates");
 
 const PORT = +process.env.SHTUDIO_PORT || 8766; // (Sounds and Scout: +2 and +3, as in shtudio.py)
 const HOME = `http://127.0.0.1:${PORT}/`;
@@ -109,7 +110,7 @@ function setUp(win, kind) {
       message: "Close this window?", detail: "It has changes that aren't saved yet, or something is still rendering.",
     });
     if (go === 0) e.preventDefault(); // (prevents the preventing)
-    else quitting = false;
+    else quitting = restart = false;
   });
   wc.on("before-input-event", (e, k) => {
     if (k.type !== "keyDown") return;
@@ -169,7 +170,16 @@ async function openLauncher() {
     }
   }
   if (!win.isDestroyed()) win.loadURL(HOME).catch(() => {});
+  updates.start();
 }
+// ---- updates: the home page shows where it's at; "Restart" closes everything the normal way (unsaved work still asks)
+let restart = false; // install the update and open again
+ipcMain.handle("update", (e, what) => {
+  if (!ours(e.senderFrame.url)) return null;
+  if (what === "check") updates.check();
+  if (what === "restart" && updates.state.step === "ready") (restart = true), setImmediate(() => app.quit());
+  return updates.state;
+});
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", () => (launcher ? (launcher.isMinimized() && launcher.restore(), launcher.focus()) : openLauncher()));
@@ -179,5 +189,14 @@ else {
   });
   app.on("before-quit", () => (quitting = true));
   app.on("window-all-closed", () => app.quit());
-  app.on("will-quit", () => server?.stdin.end()); // (--quit-with-parent: it stops when this closes, or if this crashes)
+  // the server stops when this closes, or if this crashes (--quit-with-parent). Wait for it, so an update can replace its files
+  app.on("will-quit", (e) => {
+    if (server && server.exitCode === null && server.pid) {
+      e.preventDefault();
+      const late = setTimeout(() => server.kill(), 4000);
+      server.once("exit", () => (clearTimeout(late), app.quit()));
+      return void server.stdin.end();
+    }
+    if (restart) (restart = false), e.preventDefault(), updates.install();
+  });
 }

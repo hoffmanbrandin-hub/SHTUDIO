@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer, webFrame, webUtils } = require("electron");
 contextBridge.exposeInMainWorld("shtudioDesktop", {
   prompt: (message, value) => ipcRenderer.sendSync("prompt", String(message ?? ""), String(value ?? "")),
   dragSound: (key) => ipcRenderer.send("drag-sound", String(key)),
+  update: (what) => ipcRenderer.invoke("update", what),
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
   pathOf: (file) => webUtils.getPathForFile(file), // (a dropped folder)
   question: () => ipcRenderer.invoke("question"),

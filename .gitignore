@@ -7,4 +7,4 @@ release/out/
 bundle.txt
 desktop/node_modules/
 desktop/runtime/
-desktop/dist/
+desktop/dist*/

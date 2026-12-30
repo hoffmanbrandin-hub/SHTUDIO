@@ -313,6 +313,20 @@ $("lib").addEventListener("keydown", (e) => {
   const p = e.target.closest(".proj");
   if (p && e.target === p && (e.key === "Enter" || e.key === " ")) e.preventDefault(), openProject(p);
 });
+// ---- updates (the desktop app only)
+async function showUpdate(what) {
+  const u = await window.shtudioDesktop?.update?.(what);
+  if (!u) return;
+  $("ver").hidden = false;
+  $("ver").textContent = `Shtudio ${u.version}` + ({ checking: " · looking for updates…", latest: " · up to date", downloading: ` · getting ${u.next}…`, failed: " · couldn't check for updates" }[u.step] || "");
+  $("ver").title = u.step === "failed" ? u.why || "" : "";
+  $("upd").hidden = u.step !== "ready";
+  $("upd").textContent = `Update to ${u.next}`;
+  $("upd").title = "Closes Shtudio, updates it and opens it again. Or just carry on: it updates by itself when you close it.";
+}
+$("upd").onclick = () => showUpdate("restart");
+showUpdate();
+setInterval(() => !document.hidden && showUpdate(), 5000);
 refresh().then(checkApps);
 setInterval(() => !document.hidden && refresh(), 3000);
 setInterval(() => !document.hidden && checkApps(), 15000);

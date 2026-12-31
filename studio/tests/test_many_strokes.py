@@ -105,3 +105,33 @@ def test_many_strokes_on_a_wall(server):
             await b.close()
 
     asyncio.run(main())
+
+
+def test_unfinished_preview_never_smears_over_another_camera(server):
+    """Paused before a drawing starts, on a camera where its wall is right beside or behind the lens: no 40% preview of
+    it stretched over the picture. On its own camera, just before it starts, the preview is there."""
+    _, r = post(server, "/api/new_scene", {"name": "Cams", "width": 960, "height": 540, "fps": 30})
+    make = """() => studioTest.edit((S) => {
+      S.duration = 3; S.auto_length = false;
+      const own = [30, 30, 70, 30, 70, 70, 30, 70, 1], beside = [-900, -700, 2400, -1500, 3000, 2600, -1200, 1900, 1], behind = [30, 30, 70, 32, 72, 70, 28, 71, -1];
+      S.tracks = [{ id: 'w', name: 'Wall', mode: 'surface', start: 0, end: 3, ref: 2, corners: [[30, 30], [70, 30], [70, 70], [30, 70]], box: [0, 0, 9, 9], quality: Array(91).fill(1),
+        plane: Array.from({ length: 91 }, (_, i) => (i < 15 ? beside : i < 30 ? behind : own)) }];
+      S.layers = [0, 1, 2].map((i) => ({ id: 's' + i, name: 's' + i, type: 'stroke', visible: true, color: '#ffffff', width_pct: 3, keys: {}, rest: {}, follow: 'w', follow_ref: 2,
+        draw: { start: 2, end: 2.4, ease: 'out', mode: 'draw' }, points: [[35, 40 + i * 8, null, null], [65, 40 + i * 8, null, null]] }));
+    })"""
+    seen = """(t) => { studioTest.seek(t); const c = [...document.querySelectorAll('#viewport canvas')].sort((a, b) => b.width - a.width)[0], o = document.getElementById('o-ghost');
+      const px = () => c.getContext('2d').getImageData(0, 0, c.width, c.height).data; o.checked = false; o.onchange(); const a = px(); o.checked = true; o.onchange(); const b = px();
+      let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 3] - b[i + 3]) > 20) n++; return n / (a.length / 4); }"""
+
+    async def main():
+        async with async_playwright() as p:
+            b = await p.chromium.launch()
+            pg = await b.new_page(viewport={"width": 1500, "height": 950})
+            await pg.goto(f"{server}/static/studio.html?folder={r['folder']}&grab={r['grab']}")
+            await pg.wait_for_function("window.studioTest && window.studioTest.ready()")
+            await pg.evaluate(make)
+            got = [await pg.evaluate(seen, t) for t in (0.2, 0.7, 1.5)]
+            assert got[0] == 0 and got[1] == 0 and 0.005 < got[2] < 0.1, got
+            await b.close()
+
+    asyncio.run(main())

@@ -860,10 +860,11 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if action == "load":
                     sc = scene.load(gdir)
+                    v = scene.video_footage(gdir)
                     return self._json({"scene": sc or scene.blank(gdir), "saved": sc is not None,
                                        "frames": sum(1 for _ in gdir.glob("f_*.png")),
                                        "unsaved": scene.unsaved_work(gdir),
-                                       "video": scene.video_footage(gdir),
+                                       "video": v and {**v, "fps": float((scene._read(gdir / "grab.json") or {}).get("fps") or 0)},
                                        "fontsheet": (gdir / "fontsheet.json").exists()})
                 if action == "beats":  # the song's beats, for timeline markers
                     sc = scene.clean(_no_tracks(data.get("scene")), gdir)

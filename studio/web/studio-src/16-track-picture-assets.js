@@ -41,7 +41,7 @@ function trackerPtsAt(k, t) {
     return cs.map(([x, y]) => hApply(H, x, y));
   }
   const paths = trackPaths.get(k.id);
-  const i = clamp(Math.round((footT(t) - k.start) * fps()), 0, 1e9);
+  const i = clamp(Math.round((seenT(t) - k.start) * fps()), 0, 1e9);
   if (paths && paths.length && paths[0][i]) return paths.map((p) => [(p[i][0] / 100) * S.width, (p[i][1] / 100) * S.height]);
   if (!trackPaths.has(k.id) && k.motion) loadTrackPaths(k);
   return pxPts(k.points);
@@ -272,7 +272,7 @@ function runTracker() {
       const span = sel.length ? [Math.min(...sel.map(startOf)), Math.max(...sel.map((L) => (L.out != null ? L.out : maxT())))] : [0, maxT()];
       k = {
         // (a tracker's times are footage times: it holds still through freeze frames)
-        id: newId(), name: P.mode === "surface" ? `Surface ${n}` : `Points ${n}`, ref: snap(footT(T)),
+        id: newId(), name: P.mode === "surface" ? `Surface ${n}` : `Points ${n}`, ref: snap(Math.max(0, seenT(T))),
         start: 0, end: snap(Math.max(footT(span[1]), footT(T))), motion: null,
         box: [Math.min(...pts.map((q) => q[0])), Math.min(...pts.map((q) => q[1])), Math.max(...pts.map((q) => q[0])), Math.max(...pts.map((q) => q[1]))],
         ...(P.mode === "surface" ? { mode: "surface", corners: pts, anchors: {} } : { points: pts, feature_pct: f }),
@@ -284,18 +284,18 @@ function runTracker() {
       if (P.fixed) {
         k._repin = layersOn(k).map((L) => L.id);
         layersOn(k).forEach((L) => repin(L, null));
-        Object.assign(k, { corners: P.pts.map(pct), ref: snap(footT(T)), anchors: {} });
+        Object.assign(k, { corners: P.pts.map(pct), ref: snap(Math.max(0, seenT(T))), anchors: {} });
         delete k.front; // (made again for its new place)
       }
       clearPlaneCache(k);
     } else if (k.mode === "surface") {
-      if (P.fixed) (k.anchors ||= {})[Math.round(footT(T) * fps())] = P.pts.map(pct); // the fix: tracking passes through it
+      if (P.fixed) (k.anchors ||= {})[Math.max(0, Math.round(seenT(T) * fps()))] = P.pts.map(pct); // the fix: tracking passes through it
       clearPlaneCache(k);
     } else {
       // points: placed again here = a new start for this tracker (layers re-pinned after it's done)
       layersOn(k).forEach((L) => repin(L, null));
       k._repin = layersOn(k).map((L) => L.id);
-      Object.assign(k, { points: P.pts.map(pct), ref: snap(footT(T)), feature_pct: f, motion: null });
+      Object.assign(k, { points: P.pts.map(pct), ref: snap(Math.max(0, seenT(T))), feature_pct: f, motion: null });
     }
   });
   const id = k.id, pinLater = k.mode === "surface" ? k._repin || [] : P.editing ? k._repin || [] : sel.map((L) => L.id);
@@ -387,7 +387,7 @@ function drawTrackOverlay() {
     ctx.fillText(String(i + 1), x + 7 * u, y - 7 * u);
   };
   const qcol = (k) => {
-    const q = k && k.quality ? k.quality[clamp(Math.round((footT(T) - k.start) * fps()), 0, k.quality.length - 1)] : 1;
+    const q = k && k.quality ? k.quality[clamp(Math.round((seenT(T) - k.start) * fps()), 0, k.quality.length - 1)] : 1;
     return q >= 0.8 ? "#3ed98e" : q >= 0.5 ? "#ffd84a" : "#ff5a5a";
   };
   if (trackPick && tool === "track" && !playing) {

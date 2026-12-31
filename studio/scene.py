@@ -595,6 +595,12 @@ def speed_at(scene, f):
     return 1.0
 
 
+def shown_frame(x):
+    """The video frame on screen at x (seconds x frame rate), as the page counts it (seenT, 01-state-maths.js). A hair
+    under a whole number is that number: a shot's start is kept to 4 decimals."""
+    return int(math.floor(x + 0.02))
+
+
 def foot_t(scene, t):
     """Scene seconds -> footage seconds (from the shot's start), through any freeze frames and the Speed remap
     (see footT in the page)."""
@@ -1732,7 +1738,7 @@ def retimed_clip(grab_dir, sc):
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         for k in range(max(1, int(round(rlen * fps)))):
-            fi = int(math.floor((v["start"] + raw_t(sc, k / fps)) * vfps + 1e-6))
+            fi = shown_frame((v["start"] + raw_t(sc, k / fps)) * vfps)
             proc.stdin.write(foot.get(fi).tobytes())
         proc.stdin.close()
     except (BrokenPipeError, OSError):

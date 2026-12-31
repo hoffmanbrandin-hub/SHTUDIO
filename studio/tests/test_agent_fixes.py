@@ -35,7 +35,7 @@ def test_footage_starts_on_the_right_frame(tmp_path):
     ref = [int(px) for px in np.frombuffer(raw, np.uint8).reshape(-1, 64, 64, 3)[:, 32, 32, 0]]
     for start in (0.5, 0.51, 0.533, 0.52):
         f = renderer._Footage(v, start, 30.0, 64, 64)
-        want = [int((start + k / 30) * 30 + 1e-6) for k in range(4)]
+        want = [scene.shown_frame((start + k / 30) * 30) for k in range(4)]
         got = [int(f.get(w)[32, 32, 0]) for w in want]
         f.close()
         assert got == [ref[w] for w in want], (start, got, [ref[w] for w in want])

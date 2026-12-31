@@ -180,7 +180,7 @@ class Session:
         """The drawings (RGBA) over the footage frame shown at this moment -> RGB."""
         c = self.composite
         t = (self.i0 + self.done) / self.fps
-        foot = self.footage.get(int(np.floor((c["start"] + scene_mod.foot_t(self.freezes, t)) * c["vfps"] + 1e-6)))
+        foot = self.footage.get(scene_mod.shown_frame((c["start"] + scene_mod.foot_t(self.freezes, t)) * c["vfps"]))
         ov = np.frombuffer(frame, np.uint8).reshape(self.H, self.W, 4)
         # only the box around the drawings is mixed (they usually cover a small part: 4x quicker at 1080p);
         # outside it the footage is used as it is
@@ -267,9 +267,9 @@ class _Footage:
 
     def __init__(self, src, start, vfps, W, H):
         self.size, self.shape = W * H * 3, (H, W, 3)
-        # the first frame wanted is the one the page shows at the shot's In: floor(start * vfps). ffmpeg's -ss hands
+        # the first frame wanted is the one the page shows at the shot's In: shown_frame(start * vfps). ffmpeg's -ss hands
         # out frames from the first one at or after the seek time, so seek a quarter frame before it
-        self.next = int(np.floor(start * vfps + 1e-6))  # the index of the next frame read
+        self.next = scene_mod.shown_frame(start * vfps)  # the index of the next frame read
         seek = max(0.0, (self.next - 0.25) / vfps)
         self.cur, self.idx = None, -1
         self.proc = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{seek:.5f}", "-i", str(src),

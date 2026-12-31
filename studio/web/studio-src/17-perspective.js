@@ -62,9 +62,9 @@ const pxPts = (pcts) => pcts.map(([x, y]) => [(x / 100) * S.width, (y / 100) * S
 // moving the corners (or a re-track, which swaps in a new list) starts it afresh.
 const planeCache = new WeakMap(); // k.plane -> { sig, map: frame -> H }
 const clearPlaneCache = (k) => k && k.plane && planeCache.delete(k.plane);
-function planeHAt(k, t) {
+function planeHAt(k, t, lag) {
   if (!k.plane || !k.plane.length) return H_I;
-  const i = clamp(Math.round((footT(t) - k.start) * fps()), 0, k.plane.length - 1); // (trackers: footage time)
+  const i = clamp(Math.round((seenT(t, lag) - k.start) * fps()), 0, k.plane.length - 1); // (the frame on screen)
   const cs = k.corners, sig = `${S.width},${S.height},${cs[0]},${cs[1]},${cs[2]},${cs[3]}`; // (each corner "x,y")
   let pc = planeCache.get(k.plane);
   if (!pc || pc.sig !== sig) planeCache.set(k.plane, (pc = { sig, map: new Map() }));
@@ -90,7 +90,7 @@ function surfaceH(L, t) {
     return hMul(planeHAt(k, t), hInv(hW(Hr, src[0]) > 0 ? Hr : Hr.map((v) => -v))); // (it was in front of the camera then)
   }
   const r = L.follow_ref ?? sceneT(k.ref);
-  return hMul(planeHAt(k, t), hInv(planeHAt(k, r)));
+  return hMul(planeHAt(k, t), hInv(planeHAt(k, r, 0)));
 }
 // ---- Several layers on one surface, warped as one picture
 const onNow = (L, t) => !(L.out != null && t >= L.out - 1e-9) && !(L.in != null && t < L.in - 1e-9);
@@ -100,12 +100,13 @@ function runKey(L, t) {
   const st = state(L, t);
   return st.tx || st.ty ? null : `${L.follow} ${L.follow_ref} ${L.follow_quad || ""} ${!!L.behind}`;
 }
-const runSheet = document.createElement("canvas"); // the flat picture of the last long run...
-let runSeen = "", runDrawn = null; // ...and what it shows: while nothing in it changes, it's only warped again
+// the flat pictures of the last long run, [real, preview of unfinished ones]: what each shows (drawn) and last asked for
+// (seen). While nothing in it changes it's only warped again.
+const runKept = [0, 1].map(() => ({ cv: document.createElement("canvas"), seen: "", drawn: null }));
 function drawRun(Ls, t) {
   Ls = Ls.filter((L) => onNow(L, t));
   if (!Ls.length) return true;
-  const L0 = Ls[0], front = L0.behind && frontPicture(L0, t);
+  const L0 = Ls[0], front = L0.behind && ghostA === 1 && frontPicture(L0, t);
   if (front) return drawBehind(L0, t, front, () => drawRunFlat(Ls, t) || Ls.forEach((L) => drawLayerWhole(L, t))), true;
   return drawRunFlat(Ls, t);
 }
@@ -128,27 +129,28 @@ function drawRunFlat(Ls, t) {
   const out = landing(box, Hd);
   if (out === "none") return true;
   const w = box[2] - box[0], h = box[3] - box[1];
-  let sig = `${box}|${m.a},${m.b},${m.c},${m.d},${m.e},${m.f}`;
+  const kept = runKept[ghostA === 1 ? 0 : 1], runSheet = kept.cv;
+  let sig = `${ghostA}|${box}|${m.a},${m.b},${m.c},${m.d},${m.e},${m.f}`;
   for (const L of Ls) {
     const s = sig === null ? null : stillSig(L, t, true);
     sig = s === null ? null : `${sig}|${s}${layerText(L)}`;
   }
-  if (sig === null || sig !== runDrawn) {
+  if (sig === null || sig !== kept.drawn) {
     const g = runSheet.getContext("2d");
     if (runSheet.width !== w || runSheet.height !== h) (runSheet.width = w), (runSheet.height = h);
     else g.reset();
     g.setTransform(m.a, m.b, m.c, m.d, m.e - box[0], m.f - box[1]);
     const main = ctx;
     ctx = g;
-    cacheDrawing = sig !== null && sig === runSeen; // (kept from here on: worth drawing at full quality)
+    cacheDrawing = sig !== null && sig === kept.seen; // (kept from here on: worth drawing at full quality)
     try {
       flat();
     } finally {
       ctx = main;
-      runDrawn = cacheDrawing ? sig : null;
+      kept.drawn = cacheDrawing ? sig : null;
       cacheDrawing = false;
     }
-    runSeen = sig || "";
+    kept.seen = sig || "";
   }
   const pic = glWarp(runSheet, Hd, [box[0], box[1]], out);
   if (!pic) return false;

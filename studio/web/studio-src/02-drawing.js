@@ -53,7 +53,7 @@ vid.addEventListener("seeked", () => {
 vid.addEventListener("loadeddata", () => draw());
 function syncVideo(t, exact = false) {
   if (!video) return;
-  const want = video.start + footT(t);
+  const want = seekAt(t);
   if (!exact && Math.abs(vid.currentTime - want) <= 0.15) return; // while playing, only fix real drift
   if (vid.seeking) vidWant = want; // one seek at a time: this one runs when the current seek lands
   else vid.currentTime = want;
@@ -471,7 +471,7 @@ function traceReveal(L, im, w, h, frac, res) {
 const seqLast = new Map(); // layer id -> last frame shown (while the next one loads during playback)
 function seqIndex(L, t) {
   const q = L.seq, t0 = L.draw ? L.draw.start : startOf(L);
-  if (q && q.foot) return clamp(Math.round(((video ? video.start : 0) + footT(t)) * q.fps), 0, q.n - 1); // (follows the footage)
+  if (q && q.foot) return clamp(Math.round(((video ? video.start : 0) + seenT(t)) * q.fps), 0, q.n - 1); // (follows the footage)
   if (!q || q.n < 2 || t <= t0) return 0;
   const i = Math.floor((t - t0) * q.fps * (q.speed || 1) + 1e-6);
   return q.loop === false ? Math.min(q.n - 1, i) : i % q.n;
@@ -705,6 +705,14 @@ function drawContent(t, editing, only = null) {
     ctx.restore();
   }
 }
+// Is a drawing that isn't finished yet worth previewing at t? Not when its surface is behind or beside the camera right
+// now (another camera angle, before the cut to its own): there it would be stretched over the whole picture.
+function ghostInView(L, t) {
+  if (!isSurface(followOf(L)) || t >= startOf(L) - 1e-6) return true;
+  const size = (q) => q && Math.max(...q.map((p) => p[0])) - Math.min(...q.map((p) => p[0])) + Math.max(...q.map((p) => p[1])) - Math.min(...q.map((p) => p[1]));
+  const now = size(quadPersp(L, t)), own = size(quadPersp(L, startOf(L)));
+  return !!now && (!own || now < own * 2.5);
+}
 function drawContentInner(t, editing, only = null) {
   const shown = (L) => L.visible !== false && (!only || only.has(L.id));
   // while paused: anything that isn't finished yet at the playhead shows at 40%, in its finished pose,
@@ -712,12 +720,17 @@ function drawContentInner(t, editing, only = null) {
   const ghosts = () => {
     if (!editing || playing || !$("o-ghost").checked) return;
     ghostA = 0.4;
+    let stuck = []; // (ones in a row on surfaces: drawn together, like the real thing)
+    const flush = () => stuck.length && (drawLayers(stuck, t), (stuck = []));
     for (const L of S.layers) {
       if (!shown(L) || L.matte || (L.out != null && t >= L.out) || (L.in != null && t < L.in)) continue;
       const end = endOf(L);
       // (stuck to something: where that is now, or it shows off the spot it was just drawn on)
-      if (end > t + 1e-6) drawLayer({ ...L, draw: undefined }, followOf(L) ? t : end);
+      if (end <= t + 1e-6) continue;
+      if (!followOf(L)) flush(), drawLayer({ ...L, draw: undefined }, end);
+      else if (ghostInView(L, t)) stuck.push({ ...L, draw: undefined });
     }
+    flush();
     ghostA = 1;
   };
   const mattes = S.layers.filter((L) => L.matte && shown(L));
@@ -918,7 +931,7 @@ function drawFiltered(L, t, fx) {
 // Layers, bottom to top. Ones in a row that are stuck to the same surface at the same moment are drawn flat together
 // and put in perspective once: hundreds of strokes on a wall cost about as much as one (see drawRun, 17).
 function drawLayers(Ls, t) {
-  if (layerCacheOff || ghostA !== 1) return Ls.forEach((L) => drawLayer(L, t));
+  if (layerCacheOff) return Ls.forEach((L) => drawLayer(L, t));
   for (let i = 0; i < Ls.length; ) {
     const key = runKey(Ls[i], t);
     let j = i + 1;
@@ -942,7 +955,7 @@ function drawLayerNow(L, t) {
 // frame is cut out of the layer, whatever kind it is and with all its effects. The pictures are made by the app from the
 // take's depth (scene.behind_job) and named by the video's frame numbers.
 const frontSrc = (k, t, ahead = 0) => {
-  const f = Math.round((video.start + footT(t)) * k.front.fps) + ahead;
+  const f = Math.round((video.start + seenT(t)) * k.front.fps) + ahead;
   return f >= k.front.from && f <= k.front.to ? `${k.front.dir}/${String(f).padStart(6, "0")}.png` : null;
 };
 const frontOf = (L) => (L.behind && video && trackById(followOf(L))?.front ? trackById(followOf(L)) : null);
@@ -976,10 +989,8 @@ function drawLayerWhole(L, t) {
   drawLayerFx(L, t);
 }
 function drawLayerFx(L, t) {
-  if (ghostA === 1) {
-    const H = layerHom(L, t); // on a tracked surface, or tilted in 3D: drawn in true perspective
-    if (H) return drawWarped(L, t, H);
-  }
+  const H = layerHom(L, t); // on a tracked surface, or tilted in 3D: drawn in true perspective
+  if (H) return drawWarped(L, t, H);
   if (L.mblur && ghostA === 1 && !L.matte && movingAt(L, t)) return drawMotionBlur(L, t);
   drawLayerFiltered(L, t);
 }
@@ -1337,6 +1348,7 @@ function groupTransform(e) {
 
 let livePen = null; // the stroke being drawn right now
 const footHold = document.createElement("canvas");
+let heldT = null; // the footage time of the last picture drawn
 let footKey = null; // which footage frame footHold holds
 // While a stroke is being drawn nothing under it changes, so the frame under it (footage, layers, effects) is drawn
 // once into penBase and each new pen sample only repaints the new stroke over that picture: a 2,000-point stroke
@@ -1345,8 +1357,32 @@ const penBase = document.createElement("canvas");
 let penBaseKey = null;
 const penBaseWanted = () =>
   livePen ? [cv.width, cv.height, view.s, view.ox, view.oy, T, S.layers.length, video ? vid.currentTime + ":" + vid.readyState : ""].join() : null;
+// The video's picture right now, with the footage time it's from. Playing, that's the frame the player has reached,
+// whatever the clock says (a VideoFrame holds one frame and its time, so the two can't differ).
+function videoPicture() {
+  if (!playing || typeof VideoFrame === "undefined") return { im: vid };
+  try {
+    const im = new VideoFrame(vid);
+    return { im, t: im.timestamp / 1e6 - video.start };
+  } catch {
+    return { im: vid };
+  }
+}
 function draw() {
   if (!S) return;
+  const pic = video && vid.readyState >= 2 && !vid.seeking ? videoPicture() : null;
+  if (pic) heldT = pic.t ?? seenT(T, 0);
+  const at = playing && video ? (pic ? pic.t : heldT) : null; // (mid-seek: the picture held on screen)
+  const lag = at != null && $("o-bg").checked ? at - seenT(T, 0) : 0;
+  footLag = Math.abs(lag) < 1 ? lag : 0;
+  try {
+    drawNow(pic?.im || null);
+  } finally {
+    footLag = 0;
+    if (pic && pic.im !== vid) pic.im.close();
+  }
+}
+function drawNow(footage) {
   if (!playTick || rec || pointerHeld) layerTexts = new WeakMap();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const baseKey = penBaseWanted();
@@ -1354,7 +1390,7 @@ function draw() {
     ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.drawImage(penBase, 0, 0);
     ctx.setTransform(view.s, 0, 0, view.s, view.ox, view.oy);
-  } else drawUnderPen(baseKey);
+  } else drawUnderPen(baseKey, footage);
   if (livePen && livePen.pts.length > 1) {
     const w = (+$("p-width").value / 100) * S.width;
     const out = penOutline(livePen.pts, w, livePen.pressure);
@@ -1366,13 +1402,13 @@ function draw() {
   drawOverPen();
 }
 // everything under the stroke being drawn (kept in penBase while a stroke is drawn)
-function drawUnderPen(baseKey) {
+function drawUnderPen(baseKey, footage) {
   ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.setTransform(view.s, 0, 0, view.s, view.ox, view.oy);
   if ($("o-bg").checked) {
     // the footage frame; while a seek or a frame load is in flight, the last frame shown is held (never an empty
     // grid flashing between frames)
-    const fresh = video ? (vid.readyState >= 2 && !vid.seeking ? vid : null) : bgFrame(Math.round(footT(T) * fps()));
+    const fresh = video ? footage : bgFrame(Math.round(footT(T) * fps()));
     const key = video ? vid.currentTime : fresh?.src;
     if (fresh && key !== footKey) {
       const k = Math.min(1, 1280 / Math.max(S.width, S.height));

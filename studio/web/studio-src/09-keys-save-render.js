@@ -131,7 +131,7 @@ let rendering = null;
 // the footage frame at t, loaded (image-frame grabs) or sought to exactly (video footage), before drawing it
 async function footageReady(t) {
   if (video) {
-    const want = video.start + footT(t);
+    const want = seekAt(t);
     if (Math.abs(vid.currentTime - want) > 1e-3 || vid.readyState < 2) {
       vidWant = null;
       await new Promise((ok) => {

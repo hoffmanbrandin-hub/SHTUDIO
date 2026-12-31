@@ -114,7 +114,8 @@ def _still(video, t, png, fps=None):
     """The video's frame at t seconds as a PNG (a freeze frame's held picture): the same frame the Studio shows,
     floor(t * fps) (ffmpeg's -ss gives the first frame at or after the time, so seek a quarter frame before it)."""
     if fps:
-        t = max(0.0, (np.floor(t * fps + 1e-6) - 0.25) / fps)
+        import scene as scene_mod
+        t = max(0.0, (scene_mod.shown_frame(t * fps) - 0.25) / fps)
     r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{t:.4f}", "-i", str(video), "-frames:v", "1", str(png)],
                        capture_output=True, text=True, timeout=120)
     if r.returncode or not Path(png).is_file():

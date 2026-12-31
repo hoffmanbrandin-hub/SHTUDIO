@@ -280,6 +280,18 @@ function footT(t) {
   }
   return rawT(t - off);
 }
+// Footage time of the video frame that's really on screen at t. The video shows a frame until the next one starts, so
+// what's stuck to the footage has to use that very frame: a moment between two frames (after a Speed section, or a
+// shot that starts at 18.1333 s) would put it a frame off, and it shakes against a shaky camera. While playing, the
+// picture can also run a little ahead or behind (footLag: how far, set by draw() from the frame it shows).
+let footLag = 0;
+const videoFps = () => video.fps || fps();
+function seenT(t, lag = footLag) {
+  if (!video) return footT(t);
+  return Math.floor((video.start + footT(t)) * videoFps() + 0.02) / videoFps() - video.start + lag; // (scene.shown_frame)
+}
+// where to seek for that frame: well inside it (right on its first moment, the player often lands one frame early)
+const seekAt = (t) => video.start + seenT(t, 0) + 0.4 / videoFps();
 // the first scene moment showing footage time ft (for jumping to a tracker's frame)
 function sceneT(ft) {
   ft = retimedT(ft);
@@ -386,14 +398,14 @@ function history(from, to) {
 
 // ------------------------------------------------------------------ 2. maths (studio-core.mjs, shared with scene.py)
 const tf = (L, st) => transformFn(L, st, S.width, S.height);
-const camAt = (t) => camMat(S.camera, Math.round(footT(t) * fps()), S.width, S.height);
+const camAt = (t) => camMat(S.camera, Math.round(seenT(t) * fps()), S.width, S.height);
 // What carries a layer along: the measured camera, one of the scene's lock-on tracks, or nothing.
 const followOf = (L) => L.follow || (L.follow_camera ? "camera" : null);
 const trackById = (id) => (S.tracks || []).find((k) => k.id === id);
 function matrixFor(follow, t) {
   if (follow === "camera") return camAt(t);
   if (follow && isSurface(follow)) return null; // surfaces are perspective: see surfaceH (17-perspective.js)
-  if (follow) return trackMat(trackById(follow), footT(t), fps(), S.width, S.height);
+  if (follow) return trackMat(trackById(follow), seenT(t), fps(), S.width, S.height);
   return null;
 }
 // Where a layer sits: what it follows (camera / track), then its parent's movement since it was parented.

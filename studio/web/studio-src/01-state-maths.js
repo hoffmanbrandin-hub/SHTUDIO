@@ -86,6 +86,9 @@ const esc = (s) =>
 const Q = new URLSearchParams(location.search);
 const FOLDER = Q.get("folder") || "";
 const GRAB = Q.get("grab") || "";
+const SENDER = Q.get("send") === "1" && parent !== window; // a hidden copy drawing one shot of "Send all shots" (29)
+let shotInfo = null; // (18) {shots, video_length, max}
+let senderReady = false, senderFailed = false, lastSent = null; // (29; lastSent: the last CapCut send's answer)
 const fileUrl = (rel) =>
   "/files/" + encodeURIComponent(FOLDER) + "/" + rel.split("/").map(encodeURIComponent).join("/");
 const PROPS = ["x", "y", "scale", "rot", "opacity", "sx", "sy", "kx", "ky", "tx", "ty"];
@@ -125,6 +128,7 @@ const store = {
     }
   },
   set(k, v) {
+    if (SENDER) return true; // (its window sizes and choices aren't yours)
     try {
       localStorage.setItem(k, v);
       return true;

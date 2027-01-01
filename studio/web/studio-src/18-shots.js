@@ -6,7 +6,7 @@ function parseSrc(txt) {
   const m = String(txt).trim().match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);
   return m ? (+m[1] || 0) * 60 + +m[2] : NaN;
 }
-let shotInfo = null; // {shots, video_length, max}
+// (shotInfo: 01, the menus ask for it before this part has run)
 async function refreshShotName() {
   if (!video) return;
   const r = await post("/api/scene", { action: "shots" });
@@ -101,7 +101,8 @@ async function splitAtCuts() {
   splitShot(r.cuts);
 }
 function shotMenu(e, grab) {
-  const cur = grab === GRAB;
+  const cur = grab === GRAB, i = shotInfo.shots.findIndex((x) => x.grab === grab);
+  const move = ["-", ["Move left", "", i > 0 && (() => moveShot(grab, i - 1))], ["Move right", "", i < shotInfo.shots.length - 1 && (() => moveShot(grab, i + 1))]];
   ctxMenu(e, cur
     ? [
         [`Split at the playhead (${fmtSrc(T)})`, "", footT(T) > 0.1 && playheadSrc() < video.end - 0.1 && (() => splitShot([playheadSrc()]))],
@@ -109,10 +110,11 @@ function shotMenu(e, grab) {
         ["Split at every camera cut", "", splitAtCuts],
         "-",
         ["Rename or trim…", "F8", () => openShots()],
+        ...move,
       ]
-    : [["Open this shot", "", () => goShot(grab)], ["Open it first to split it", "", null]]);
+    : [["Open this shot", "", () => goShot(grab)], ["Open it first to split it", "", null], ...move]);
 }
-const said = store.get("vg-said"); // (a message from before the page reloaded)
+const said = !SENDER && store.get("vg-said"); // (a message from before the page reloaded)
 if (said) store.set("vg-said", ""), setTimeout(() => toast(said, 7000), 1200);
 const playheadSrc = () => video.start + footT(T); // the footage moment on screen, in the video's own time
 $("sh-in-ph").onclick = () => (($("sh-in").value = fmtSrc(playheadSrc())), shotLen());
@@ -172,8 +174,8 @@ $("hr-go").onclick = () => {
 
 // What's new: shown once after an update (not to automated test browsers)
 try {
-  if (!navigator.webdriver && store.get("vg-whatsnew") !== "2026-12-30b") {
-    store.set("vg-whatsnew", "2026-12-30b");
+  if (!SENDER && !navigator.webdriver && store.get("vg-whatsnew") !== "2027-01-01") {
+    store.set("vg-whatsnew", "2027-01-01");
     if (store.get("vg-start")) setTimeout(() => $("whatsnew").showModal(), 900); // (the first time, Start here opens instead)
   }
 } catch {}

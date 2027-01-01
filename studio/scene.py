@@ -2055,7 +2055,8 @@ def shift_footage(grab_dir, sc, d, length):
 
 
 def list_shots(folder, current=None):
-    """The Studio scenes made on this folder's video: [{grab, name, start, end, current}], by where they start."""
+    """The Studio scenes made on this folder's video: [{grab, name, start, end, current}], in the order
+    they were put in (grabs/shots.json), else by where they start."""
     out = []
     for g in sorted((Path(folder) / "grabs").glob("*/grab.json")):
         m = _read(g) or {}
@@ -2065,8 +2066,26 @@ def list_shots(folder, current=None):
                     "end": float(m.get("end") or 0), "current": g.parent.name == current, **shot_status(g.parent, m)})
     out.sort(key=lambda s: (s["start"], s["grab"]))
     for i, s_ in enumerate(out, 1):
-        s_["name"] = s_["name"] or f"Shot {i}"
-    return out
+        s_["name"] = s_["name"] or f"Shot {i}"  # (numbered by time, so dragging one doesn't rename it)
+    order = (_read(Path(folder) / "grabs" / "shots.json") or {}).get("order")
+    if not isinstance(order, list):
+        return out
+    by = {s["grab"]: s for s in out}
+    placed = [by.pop(g) for g in order if g in by]
+    for s in out:  # (new since: right after the one it follows in the video, like the rest of a split)
+        if s["grab"] in by:
+            before = [k for k, x in enumerate(placed) if x["start"] <= s["start"]]
+            k = max(before, key=lambda k: (placed[k]["start"], k)) + 1 if before else 0
+            placed.insert(k, s)
+    return placed
+
+
+def order_shots(folder, order):
+    """Keep the order the shots were dragged into (the strip, "Next shot" and "Send all" go by it)."""
+    have = [s["grab"] for s in list_shots(folder)]
+    order = list(dict.fromkeys(g for g in order if g in have))
+    with _folder_lock(Path(folder) / "grabs"):
+        _write(Path(folder) / "grabs" / "shots.json", {"order": order + [g for g in have if g not in order]})
 
 
 def shot_status(grab_dir, meta=None):

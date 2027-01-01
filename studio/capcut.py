@@ -15,8 +15,10 @@ seeded from an existing one, so CapCut's own version markers stay valid.
 import argparse
 import copy
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -31,7 +33,6 @@ DEFAULT_SEED = "1122"  # a small empty project: copies stay tiny
 
 def drafts_dir():
     """CapCut's project folder (override with VIDGRAB_CAPCUT_DRAFTS)."""
-    import os
     env = os.environ.get("VIDGRAB_CAPCUT_DRAFTS")
     if env:
         return Path(env)
@@ -42,7 +43,6 @@ def drafts_dir():
 def seed_project(name=None):
     """The CapCut project new ones are copied from (it's only read, never changed): the chosen / default one, or
     else the smallest project CapCut has. A clear message if CapCut has none (or isn't installed)."""
-    import os
     d = drafts_dir()
     want = d / (name or os.environ.get("VIDGRAB_CAPCUT_SEED") or DEFAULT_SEED)
     if (want / "draft_content.json").is_file():
@@ -64,6 +64,15 @@ def content_files(proj):
     return [f for f in files if f.exists()]
 
 
+def timeline_files(proj, tid):
+    """The files holding the timeline `tid`: a project with several timelines keeps each in Timelines/<id>, and the
+    project's own copy (beside draft_meta_info.json) is its main one. The others are left alone."""
+    files, t = content_files(proj), Path(proj) / "Timelines"
+    if not (t / str(tid)).is_dir():  # (one timeline under another name: as before)
+        return files
+    return [f for f in files if f.parent.parent != t or f.parent.name == tid]
+
+
 def load(proj):
     return json.loads((Path(proj) / "draft_content.json").read_text(encoding="utf-8"))
 
@@ -71,9 +80,125 @@ def load(proj):
 def save(proj, d):
     """Write the timeline to every copy CapCut reads (root, template-2.tmp, Timelines mirror)."""
     raw = json.dumps(d, ensure_ascii=False, separators=(",", ":"))
-    for f in content_files(proj):
-        f.write_text(raw, encoding="utf-8")
+    for f in timeline_files(proj, d.get("id")):
+        tmp = f.with_name(f.name + ".shtudio")  # (whole or not at all: this can be a project with hours in it)
+        tmp.write_text(raw, encoding="utf-8")
+        os.replace(tmp, f)
 
+
+# ------------------------------------------------------------------ adding to a project that's already there
+def _running():
+    """Is CapCut open? (A crash can leave a project's .locked file behind, so the file alone doesn't say.)"""
+    if os.name != "nt":
+        return True
+    try:
+        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq CapCut.exe", "/NH"], capture_output=True, text=True, timeout=10,
+                           stdin=subprocess.DEVNULL, creationflags=0x08000000)
+        return "capcut.exe" in r.stdout.lower()
+    except (OSError, subprocess.SubprocessError):
+        return True
+
+
+def projects():
+    """CapCut's projects, last edited first: [{id (its folder), name, modified, duration, open, cover}]."""
+    d, out, running = drafts_dir(), [], None
+    for p in d.glob("*") if d.is_dir() else []:
+        f = p / "draft_content.json"
+        if p.name.startswith(".") or not f.is_file():
+            continue
+        try:
+            meta = json.loads((p / "draft_meta_info.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            meta = {}
+        locked = (p / ".locked").exists()
+        if locked and running is None:
+            running = _running()
+        out.append({"id": p.name, "name": meta.get("draft_name") or p.name, "modified": f.stat().st_mtime,
+                    "duration": (meta.get("tm_duration") or 0) / US, "open": bool(locked and running),
+                    "cover": (p / "draft_cover.jpg").is_file()})
+    return sorted(out, key=lambda x: -x["modified"])
+
+
+def project_dir(pid):
+    """A project's folder from the id projects() gave. Only a folder right inside CapCut's own."""
+    d = drafts_dir()
+    p = d / str(pid or "")
+    if not pid or Path(str(pid)).name != str(pid) or str(pid).startswith(".") or not (p / "draft_content.json").is_file():
+        raise ValueError(f"The CapCut project “{pid}” isn't there any more. Pick another one.")
+    return p
+
+
+def check_free(proj):
+    """CapCut writes its own copy over ours when it closes a project, so an open one can't be added to."""
+    if (Path(proj) / ".locked").exists() and _running():
+        raise ValueError(f"“{Path(proj).name}” is open in CapCut. Go back to CapCut's home screen (that closes the project), then send again.")
+
+
+def open_timeline(proj):
+    """An existing project's main timeline, ready to add to, or a clear message."""
+    check_free(proj)
+    try:
+        d = load(proj)
+        if not isinstance(d["tracks"], list) or not isinstance(d["materials"], dict):
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ValueError(f"Couldn't read the CapCut project “{Path(proj).name}”, so nothing was changed. Pick another one.") from None
+    return d
+
+
+def main_track(d):
+    return next((t for t in d["tracks"] if t["type"] == "video"), None)
+
+
+def seg_end(s):
+    return s["target_timerange"]["start"] + s["target_timerange"]["duration"]
+
+
+def main_end(d):
+    """Where the next shot goes (microseconds): right after the last clip on the main track."""
+    t = main_track(d)
+    return max([seg_end(s) for s in t["segments"]] + [0]) if t else 0
+
+
+def backup(proj, root, keep=5):
+    """A copy of the project's timeline files before they're added to -> the copy's folder."""
+    proj = Path(proj)
+    base = Path(root) / proj.name
+    b = base / f"{time.strftime('%Y%m%d-%H%M%S')}-{new_id()[:4]}"
+    for f in [*content_files(proj), proj / "draft_meta_info.json"]:
+        if f.is_file():
+            to = b / f.relative_to(proj)
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, to)
+    for old in sorted(base.iterdir())[:-keep]:
+        shutil.rmtree(old, ignore_errors=True)
+    return b
+
+
+def restore(proj, b):
+    """Put a backup back (Undo right after sending). Refused once the project was changed in CapCut since."""
+    proj, b = Path(proj), Path(b)
+    check_free(proj)
+    mark = b / "after.json"
+    now = (proj / "draft_content.json").stat().st_mtime_ns
+    if not mark.is_file() or json.loads(mark.read_text(encoding="utf-8")).get("mtime") != now:
+        raise ValueError("The project was changed in CapCut since, so it was left alone. Delete the clips there instead.")
+    for f in b.rglob("*"):
+        if f.is_file() and f != mark:
+            shutil.copy2(f, proj / f.relative_to(b))
+
+
+def added(proj, d, b=None):
+    """After adding: the project's date and length (CapCut's list), and what Undo checks for."""
+    f = Path(proj) / "draft_meta_info.json"
+    try:
+        meta = json.loads(f.read_text(encoding="utf-8"))
+        meta.update(tm_draft_modified=int(time.time() * US), tm_duration=d.get("duration", 0))
+        f.write_text(json.dumps(meta, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    except (OSError, ValueError):
+        pass  # (only the list's date and length)
+    if b:
+        (Path(b) / "after.json").write_text(json.dumps({"mtime": (Path(proj) / "draft_content.json").stat().st_mtime_ns}), encoding="utf-8")
 
 def claim_name(folder, name):
     """`name`, or `name 2`, `name 3`... whichever isn't a project in `folder` yet (never overwrite one). The folder

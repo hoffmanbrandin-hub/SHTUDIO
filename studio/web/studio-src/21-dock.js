@@ -16,6 +16,7 @@ const SHOT_STATUS = { raw: "raw", tracked: "tracked", animating: "animating", ca
 let stripOn = store.get("vg-strip") !== "0";
 function renderStrip() {
   if (wins.get("start")?.isOpen()) renderStart(); // (its "split" and "CapCut" steps go by the shots)
+  if (shotDrag?.on) return; // (not under a shot being dragged)
   strip.hidden = !(video && shotInfo && stripOn);
   if (strip.hidden) return;
   const shots = shotInfo.shots;
@@ -28,19 +29,21 @@ function renderStrip() {
     shots
       .map(
         (x, n) =>
-          `<button type="button" class="shot ${x.current ? "cur" : ""}" data-grab="${esc(x.grab)}" title="${x.current ? "This shot (right-click: split it)" : "Open this shot"} · ${fmtSrc(x.start)} – ${fmtSrc(x.end)}">` +
+          `<button type="button" class="shot ${x.current ? "cur" : ""}" data-grab="${esc(x.grab)}" title="${x.current ? "This shot (right-click: split it)" : "Open this shot"} · drag to change the order · ${fmtSrc(x.start)} – ${fmtSrc(x.end)}">` +
           `<span class="pic">${pic(x)}<span class="len">${(x.end - x.start).toFixed(1)}s</span></span>` +
           `<span class="nm"><b>${String(n + 1).padStart(2, "0")}</b> ${esc(x.name)}</span><span class="st ${x.status}">${SHOT_STATUS[x.status] || ""}</span></button>`,
       )
       .join("") +
     `<button type="button" class="shot add" id="ss-new" title="New shot, starting where this one ends">＋ Add shot</button></div>` +
     `<div class="acts"><span class="hint">${shots.filter((x) => x.status === "capcut").length} of ${shots.length} in CapCut</span>` +
-    `<button type="button" class="go" id="ss-capcut" title="This shot as a CapCut project">Send this shot to CapCut</button>` +
+    `<button type="button" class="go" id="ss-capcut" title="Send this shot to CapCut: into a project you have, or a new one">Send this shot to CapCut</button>` +
+    (shots.length > 1 ? `<button type="button" id="ss-all" title="Every shot, in this order, into one CapCut project">Send all</button>` : "") +
     `<button type="button" id="ss-next">${next ? "Next shot ▶" : "＋ Next shot"}</button></div>`;
   strip.querySelectorAll(".shot[data-grab]").forEach((b) => (b.onclick = () => !b.classList.contains("cur") && goShot(b.dataset.grab)));
   strip.querySelectorAll(".shot[data-grab]").forEach((b) => (b.oncontextmenu = (e) => shotMenu(e, b.dataset.grab)));
   $("ss-new").onclick = newShot;
   $("ss-capcut").onclick = () => $("b-capcut").click();
+  if ($("ss-all")) $("ss-all").onclick = () => openCapcut(true);
   $("ss-next").onclick = () => (next ? goShot(next.grab) : newShot());
   strip.querySelector(".shot.cur")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }

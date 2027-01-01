@@ -38,7 +38,7 @@ $("tc").onclick = () => {
   $("where").textContent = `${FOLDER} · ${GRAB}`;
   document.title = `${FOLDER} · Shtudio`; // (each project window says which project it is, in the taskbar)
   const r = await post("/api/scene", { action: "load" });
-  if (r.error) return toast("⚠ " + esc(r.error), 0);
+  if (r.error) return (senderFailed = true), toast("⚠ " + esc(r.error), 0);
   S = r.scene;
   S.layers ||= [];
   S.audio ||= { footage_gain: 1, music: null };
@@ -62,6 +62,11 @@ $("tc").onclick = () => {
     toast("Font sheet: write one character per box with the pen (zoom in with the wheel). Save as you go, then Build font (top right).", 9000);
   $("p-wv").textContent = (+$("p-width").value).toFixed(2) + "%";
   if (!r.saved) $("status").textContent = "new scene";
+  if (SENDER) {
+    if (r.unsaved) return (senderFailed = true), toast("it has unsaved work from earlier: open it, recover or drop that, then send again.", 0);
+    fitCanvas();
+    return (senderReady = true);
+  }
   preload(0, 30);
   fitCanvas();
   refreshAll();

@@ -21,7 +21,7 @@
         <span class="sep"></span>
         <button id="b-font" hidden title="Turn the letters written in the boxes into a font (.ttf) + a caption look"><i data-icon="font"></i>Build font</button>
         <button id="b-export" title="Save the animation as standalone files (transparent .mov, green-screen, .webm, PNG frames) in a folder you choose"><i data-icon="export"></i>Export</button>
-        <button id="b-capcut" title="New CapCut project: the shot, your image layers as native clips with keyframes, and the drawn layers as a transparent overlay"><i data-icon="send"></i>CapCut</button>
+        <button id="b-capcut" title="Send to a CapCut project (one you have, or a new one): the shot, your image layers as native clips with keyframes, and the drawn layers as a transparent overlay"><i data-icon="send"></i>CapCut</button>
         <button id="b-render" class="go" title="Render the overlay files and a side-by-side compare"><i data-icon="render"></i>Render</button>
       </div>
     </header>
@@ -234,6 +234,23 @@
         <button id="sh-apply" type="button" class="go">Apply trim</button>
       </div>
     </div>
+    <dialog id="ccdlg" aria-labelledby="cc-h">
+      <form id="cc-form">
+        <h3 id="cc-h">Send to CapCut</h3>
+        <div id="cc-scope">
+          <label><input type="radio" name="cc-what" id="cc-one" checked /> This shot</label>
+          <label><input type="radio" name="cc-what" id="cc-all" /> All <span id="cc-alln"></span> shots, in order</label>
+        </div>
+        <input id="cc-find" type="search" placeholder="Find a CapCut project" aria-label="Find a CapCut project" />
+        <div id="cc-list" role="radiogroup" aria-label="CapCut project"></div>
+        <label class="exrow" id="cc-newrow">Name <input id="cc-name" type="text" maxlength="60" /></label>
+        <p class="hint" id="cc-note"></p>
+        <div class="exbtns">
+          <button id="cc-cancel" type="button">Cancel</button>
+          <button id="cc-go" type="submit" class="go">Send this shot</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="hero-dlg">
       <h3>Heroes from the Dolly take</h3>
       <p class="hint">Uses the take's Players layer (export it in Dolly with Players ticked). The layer follows the footage frame by frame.</p>
@@ -253,13 +270,15 @@
     <dialog id="whatsnew">
       <h3>What's new</h3>
       <div class="wn">
+        <p><b>Send to a CapCut project you have</b>: Send to CapCut now asks which project. Pick one and the shot goes after the last clip on its main track; it's remembered for the next shot. Close the project in CapCut first. Undo on the message takes it back out.</p>
+        <p><b>Send all</b>: every shot goes into one CapCut project, left to right as they sit in the strip. <b>Drag shots</b> in the strip to change the order.</p>
         <p><b>Go behind people &amp; objects</b>: select drawings that are stuck to a wall or floor and press <b>Behind</b> on the bar above them. They pass behind anyone and anything in front of that surface. It uses the depth your Dolly take already has, no Players export needed.</p>
         <p><b>Hundreds of strokes</b>: strokes stuck to the same wall are now drawn together, so playback stays smooth. <b>Combine</b> (on the bar when several layers are selected) puts them in one row on the timeline; the ▸ on the row opens it again.</p>
+        <details>
+          <summary>Earlier updates</summary>
         <p><b>Layer effects on many layers</b> (<kbd>Shift+F3</kbd>): with several layers selected, every change goes on all of them. The old FX &amp; Assets window is now just <b>Assets</b> (<kbd>F3</kbd>).</p>
         <p><b>Split shots</b>: right-click a shot in the strip at the top. Split it where the playhead is, at times you type, or at every camera cut. Each part becomes its own shot with the drawings and trackers that show in it.</p>
         <p><b>Import folder</b> (home page): pick or drop a Dolly take's folder. The video, camera and depth are found and linked for you, so walls sit exactly. The Track tool now says whether it's on the Dolly camera or only following the picture.</p>
-        <details>
-          <summary>Earlier updates</summary>
         <p><b>Start here</b> (Help menu): the steps to learn first, ticked off as you do them.</p>
         <p><b>Speed window</b> (<kbd>Shift+S</kbd>, Window ▸ Speed): link a Dolly take and the footage is split at its camera keys (Cam 1, Cam 2… also put on the timeline as markers). Give each section its own speed (0.25x / 0.5x / 1x / 2x or type one), with a jump or a ramp between them. Speeds are in game time: a take exported at 0.5x gets a one-click <b>Play at real speed</b>. Drawings, trackers, freezes and exports (finished video, CapCut) follow the new timing; it warns where you'd need to re-record slower in Dolly for smooth slow motion. <kbd>Ctrl+Z</kbd> undoes.</p>
         <p><b>VidGrab is now Shtudio</b>: new name, dark green / grey / black colours, and a launcher (like CapCut's project picker): your projects with a picture of each, <b>New from video</b>, <b>New blank</b>, search, and buttons that open <b>Shtudio Sounds</b> and <b>Shtudio Scout</b> in their own windows. <b>start-shtudio.bat</b> (in the main folder) starts all three at once. Your projects, settings and folders are unchanged.</p>

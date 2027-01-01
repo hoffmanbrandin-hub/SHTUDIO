@@ -17,7 +17,7 @@ const START_STEPS = [
     () => S.layers.some((L) => L.type === "text"), "Assets", () => openWin("fx")],
   ["Make it leave", "Select a layer, then <b>Exit</b> on the bar above it. No keyframes needed.",
     () => S.layers.some((L) => L.out != null || L.exit), "", null],
-  ["Send it to CapCut", "<b>Send this shot to CapCut</b> at the top right, then <b>Next shot</b>. Edit the sounds and music there.",
+  ["Send it to CapCut", "<b>Send this shot to CapCut</b> at the top right and pick your project, or <b>Send all</b> to put every shot in one project in order. Edit the sounds and music there.",
     () => ["capcut", "changed"].includes(shotInfo?.shots.find((x) => x.current)?.status), "", null, () => !!video],
 ];
 const startBody = document.createElement("div");
@@ -48,7 +48,7 @@ function openStart() {
   startHtml = "";
   renderStart();
 }
-if (!navigator.webdriver && (!store.get("vg-start") || ["float", "left", "right"].includes(winSaved.start?.state))) {
+if (!SENDER && !navigator.webdriver && (!store.get("vg-start") || ["float", "left", "right"].includes(winSaved.start?.state))) {
   store.set("vg-start", "1");
   const wait = setInterval(() => S && (clearInterval(wait), setTimeout(openStart, 600)), 200);
 }

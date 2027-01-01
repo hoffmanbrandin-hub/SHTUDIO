@@ -39,7 +39,7 @@ async function autosave() {
     autosaving = false;
   }
 }
-setInterval(autosave, 60_000);
+if (!SENDER) setInterval(autosave, 60_000);
 // Swap in a whole scene (recovered or an older version). Undoable, and you still choose whether to Save it.
 function replaceScene(sc, note) {
   edit(() => {
@@ -216,7 +216,7 @@ async function renderInPage(kind, label, extra = {}) {
   const r = await post("/api/scene", { action: "render_begin", kind, scene: S, ...extra });
   if (r.error) return (rendering = null), (dirty ||= was), refreshAll(), toast("⚠ " + esc(r.error)), null;
   refreshAll();
-  if (r.message) return (rendering = null), restrip(), toast("✓ " + esc(r.message), 0), null; // nothing to draw (e.g. CapCut with only image clips)
+  if (r.message) return (lastSent = r), (rendering = null), restrip(), toast("✓ " + esc(r.message), 0), null; // nothing to draw (e.g. CapCut with only image clips)
   const only = r.layers ? new Set(r.layers) : null;
   // the finished video: the app lays the drawings on the footage itself when it can (much faster than seeking the
   // footage here for every frame); otherwise the page draws the footage in
@@ -262,6 +262,7 @@ async function renderInPage(kind, label, extra = {}) {
     toast(`${label}… finishing the files`, 0);
     const e = await post("/api/scene", { action: "render_end", sid: r.sid });
     if (e.error) throw new Error(e.error);
+    lastSent = e;
     const note = `${r.n} frames in ${((performance.now() - clock) / 1000).toFixed(1)} s`;
     if (e.message && kind !== "render") toast(`✓ ${esc(e.message)} · ${note}`, 0);
     return note;
@@ -490,9 +491,7 @@ document.addEventListener("click", (e) => {
     openExportFolder();
   }
 });
-function toCapcut() {
-  renderInPage("capcut", "Drawing the CapCut overlay").then((ok) => ok && toast($("toast").innerHTML + " · open CapCut to see it.", 0));
-}
+const toCapcut = () => openCapcut(); // (29)
 
 // typing into a field keeps its keys; everything else is a shortcut. While a window like Keyboard shortcuts or
 // Assets is open over the page, its keys stay in it (Delete used to delete the layers behind it, P changed the tool).
@@ -693,6 +692,6 @@ $("b-font").onclick = async () => {
   if (r.error) return toast("⚠ " + esc(r.error), 8000);
   toast(esc(r.message), 15000);
 };
-addEventListener("beforeunload", (e) => (dirty || rendering) && e.preventDefault()); // (leaving mid-render loses it)
+addEventListener("beforeunload", (e) => !SENDER && (dirty || rendering) && e.preventDefault()); // (leaving mid-render loses it)
 // refit whenever the workspace changes size (window resize, pen bar shown/hidden)
 new ResizeObserver(() => S && (fitCanvas(), renderTimeline())).observe($("viewport"));

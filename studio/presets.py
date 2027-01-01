@@ -64,13 +64,39 @@ def probe_duration(path):
         return None
 
 
+def _upper_track(d, at, dur, above):
+    """A track Shtudio made for an earlier shot that's free at this moment, so ten shots don't make ten overlay tracks.
+    above: only tracks over this one (a shot's pictures stay in their order)."""
+    paths = {m["id"]: str(m.get("path") or "") for v in d["materials"].values() if isinstance(v, list)
+             for m in v if isinstance(m, dict) and "id" in m}
+    main = capcut.main_track(d)
+    a, b = int(round(at * US)), int(round((at + dur) * US))
+    for i, t in enumerate(d["tracks"]):
+        if i <= above or t is main or t["type"] != "video" or not t["segments"]:
+            continue
+        if all("/grabs/" in paths.get(s["material_id"], "").replace("\\", "/") for s in t["segments"]) and all(
+                capcut.seg_end(s) <= a or s["target_timerange"]["start"] >= b for s in t["segments"]):
+            return t
+    return None
+
+
 def add_video(d, path, src_start, src_dur, at=0.0, width=1920, height=1080, media_dur=None, new_track=False,
-              template=None):
+              template=None, above=None):
+    """above (a track number, adding to a project that has things in it): on a free Shtudio track over it, or a new
+    one over the other pictures but under the text."""
     tpl = capcut_template(template or VIDEO_TEMPLATE)
-    track = None if new_track else next((t for t in d["tracks"] if t["type"] == "video"), None)
-    if track is None:
+    track = None if new_track else capcut.main_track(d)
+    shared = _upper_track(d, at, src_dur, above) if new_track and above is not None else None
+    vids = [t for t in d["tracks"] if t["type"] == "video"]
+    top = max([s.get("render_index", 0) for t in (vids if above is not None else d["tracks"]) for s in t["segments"]] + [0])
+    if shared:
+        track, top = shared, shared["segments"][-1].get("render_index", 1) - 1
+    elif track is None:
         track = dict(copy.deepcopy(tpl["track"]), id=new_id(), segments=[])
-        if new_track:
+        if new_track and above is not None:
+            track["flag"] = 2  # (as CapCut marks its overlay tracks)
+            d["tracks"].insert(1 + max((i for i, t in enumerate(d["tracks"]) if t["type"] == "video"), default=-1), track)
+        elif new_track:
             d["tracks"].append(track)  # above everything so far
         else:
             d["tracks"].insert(0, track)
@@ -85,13 +111,17 @@ def add_video(d, path, src_start, src_dur, at=0.0, width=1920, height=1080, medi
                duration=int(round((media_dur or (src_start + src_dur)) * US)), local_material_id=new_id().lower())
     d["materials"].setdefault(tpl["material_list"], []).append(mat)
     seg = copy.deepcopy(tpl["segment"])
-    top = max([s.get("render_index", 0) for t in d["tracks"] for s in t["segments"]] + [0])
     seg.update(id=new_id(), material_id=mat["id"], extra_material_refs=[ids[r] for r in seg["extra_material_refs"]],
                source_timerange={"start": int(round(src_start * US)), "duration": int(round(src_dur * US))},
                target_timerange={"start": int(round(at * US)), "duration": int(round(src_dur * US))},
                common_keyframes=[], keyframe_refs=[], render_index=(top + 1) if new_track else 0)
     seg["clip"] = dict(seg["clip"], scale={"x": 1.0, "y": 1.0}, transform={"x": 0.0, "y": 0.0}, rotation=0.0)
     track["segments"].append(seg)
+    if above is not None:
+        track["segments"].sort(key=lambda s: s["target_timerange"]["start"])
+        for i, t in enumerate(d["tracks"]):  # (each clip says which track it's on, by number)
+            for s in t["segments"]:
+                s["track_render_index"] = i
     d["duration"] = max(d.get("duration", 0), int(round((at + src_dur) * US)))
     return seg
 
@@ -122,12 +152,12 @@ def _still(video, t, png, fps=None):
         raise RuntimeError(f"Couldn't grab the freeze frame at {t:.2f}s: {(r.stderr or '')[-200:]}")
 
 
-def add_image(d, png, at, dur, cx_pct, cy_pct, width_frac, img_w, img_h):
+def add_image(d, png, at, dur, cx_pct, cy_pct, width_frac, img_w, img_h, above=None):
     """A PNG as an image clip on its own track: centred at (cx, cy)% of the canvas, width_frac of canvas width.
     CapCut fits an image to the canvas at scale 1, so scale = wanted width / fitted width."""
     W, H = d["canvas_config"]["width"], d["canvas_config"]["height"]
     seg = add_video(d, png, 0.0, dur, at=at, width=img_w, height=img_h, media_dur=10800.0, new_track=True,
-                    template=PHOTO_TEMPLATE)
+                    template=PHOTO_TEMPLATE, above=above)
     fit = min(W / img_w, H / img_h)
     s = (width_frac * W) / (img_w * fit)
     seg["clip"].update(scale={"x": s, "y": s}, transform={"x": round((cx_pct - 50) / 50, 4), "y": round((50 - cy_pct) / 50, 4)})
@@ -187,8 +217,17 @@ def overlay_path(grab_dir, stamp=None):
     return Path(grab_dir) / "scene" / "capcut" / (f"overlay-alpha-{stamp}.mov" if stamp else "overlay-alpha.mov")
 
 
-def capcut_split(sc):
-    """Which layers can be native CapCut image clips, and which have to be drawn into the overlay."""
+def same_shape(sc, d):
+    """Is the project's frame the shape of this shot's? (An empty one takes the shot's shape.)"""
+    c = d.get("canvas_config") or {}
+    return not any(t["segments"] for t in d["tracks"]) or abs(
+        sc["width"] / sc["height"] - (c.get("width") or 16) / (c.get("height") or 9)) < 0.01
+
+
+def capcut_split(sc, shape=True):
+    """Which layers can be native CapCut image clips, and which have to be drawn into the overlay.
+    shape=False: the project has another shape (16:9 shots in a 9:16 video), so everything goes in the overlay, which
+    sits exactly on the footage however CapCut fits it."""
     visible = [L for L in sc["layers"] if L.get("visible", True)]
     def bent(L):  # stretch / skew have no CapCut equivalent: those images go in the overlay
         r, k = L.get("rest") or {}, L.get("keys") or {}
@@ -206,14 +245,15 @@ def capcut_split(sc):
         return any(k.get(p) for p in ("sx", "sy", "kx", "ky", "tx", "ty")) or any(
             abs(r.get(p, d) - d) > 1e-6 for p, d in (("sx", 1), ("sy", 1), ("kx", 0), ("ky", 0), ("tx", 0), ("ty", 0)))
     any_matte = any(L.get("matte") for L in visible)  # a matte cuts the overlay, so everything has to be in it
-    native = [] if any_matte else [L for L in visible if L["type"] == "image" and not L.get("follow")
+    native = [] if any_matte or not shape else [L for L in visible if L["type"] == "image" and not L.get("follow")
                                    and not L.get("follow_camera") and not bent(L)]
     baked = [L for L in visible if L not in native]
     return native, baked
 
 
-def scene_to_capcut(grab_dir, sc=None, name=None, seed=None, out_dir=None, overlay_t0=None, overlay=None):
-    """🎬 Studio scene -> new CapCut project. Bottom: the original shot (if the scene sits on footage).
+def scene_to_capcut(grab_dir, sc=None, name=None, seed=None, out_dir=None, overlay_t0=None, overlay=None,
+                    into=None, shape=True):
+    """🎬 Studio scene -> new CapCut project, or (into: a project's folder) after the last clip of one you have. Bottom: the original shot (if the scene sits on footage).
     Image layers that don't ride the camera become native CapCut image clips with real keyframes (editable in CapCut).
     Everything else (pen strokes, text, camera-following images) is one transparent overlay track."""
     import scene as scene_mod
@@ -221,11 +261,17 @@ def scene_to_capcut(grab_dir, sc=None, name=None, seed=None, out_dir=None, overl
     sc = sc or scene_mod.load(grab_dir)
     if not sc:
         raise ValueError("Save the scene first.")
-    native, baked = capcut_split(sc)
+    native, baked = capcut_split(sc, shape)
     # the Studio page renders the drawn layers to grab/scene/capcut/overlay-alpha.mov first (see overlay_path)
     overlay = Path(overlay) if overlay else overlay_path(grab_dir)
     if baked and (overlay_t0 is None or not overlay.is_file()):
         raise ValueError("The drawn layers weren't rendered first.")
+    if into:
+        d = capcut.open_timeline(into)
+        if shape and not same_shape(sc, d):
+            raise ValueError("The CapCut project's size changed while this was drawing. Send it again.")
+        made = _fill_project(grab_dir, sc, Path(into), native, baked, overlay, overlay_t0, add_to=d)
+        return Path(into), made
     vf = grab_dir.parent.parent
     name = name or f"{vf.name.split(' [')[0][:28]} {grab_dir.name} studio"
     seed = Path(seed or capcut.seed_project())
@@ -241,13 +287,16 @@ def scene_to_capcut(grab_dir, sc=None, name=None, seed=None, out_dir=None, overl
     return out, made
 
 
-def _fill_project(grab_dir, sc, out, native, baked, overlay, overlay_t0):
+def _fill_project(grab_dir, sc, out, native, baked, overlay, overlay_t0, add_to=None):
     import scene as scene_mod
     W, H, fps, dur = sc["width"], sc["height"], sc["fps"], sc["duration"]
     vf = grab_dir.parent.parent
-    d = capcut.load(out)
-    capcut.set_canvas(d, "16:9" if W > H else "9:16" if H > W else "1:1")
-    made = []
+    d = add_to or capcut.load(out)
+    base = capcut.main_end(d) / US if add_to else 0.0  # (after the last clip on the main track)
+    above = 0 if add_to else None
+    if not add_to or not any(t["segments"] for t in d["tracks"]):
+        capcut.set_canvas(d, "16:9" if W > H else "9:16" if H > W else "1:1")
+    made, mine = [], set()
     gj = grab_dir / "grab.json"
     if gj.exists():
         meta = json.loads(gj.read_text(encoding="utf-8"))
@@ -266,22 +315,23 @@ def _fill_project(grab_dir, sc, out, native, baked, overlay, overlay_t0):
             _stills(src, {pngs[i]: start + parts[i]["foot"] for i in pngs}, meta.get("fps"))
             for i, p in enumerate(parts):
                 if p["kind"] == "run":
-                    add_video(d, src.resolve(), start + p["foot"], p["len"], at=p["at"], width=meta["width"],
+                    add_video(d, src.resolve(), start + p["foot"], p["len"], at=base + p["at"], width=meta["width"],
                               height=meta["height"], media_dur=mdur)
                 else:
                     png = pngs[i]
-                    add_video(d, png.resolve(), 0.0, p["len"], at=p["at"], width=meta["width"], height=meta["height"],
+                    add_video(d, png.resolve(), 0.0, p["len"], at=base + p["at"], width=meta["width"], height=meta["height"],
                               media_dur=10800.0, template=PHOTO_TEMPLATE)
             n = len(sc["freezes"])
             made.append(f"shot: {src.name} @ {start:.2f}s with {n} freeze frame{'s' * (n != 1)}")
         elif src.is_file():
-            add_video(d, src.resolve(), start, dur, width=meta["width"], height=meta["height"],
+            add_video(d, src.resolve(), start, dur, at=base, width=meta["width"], height=meta["height"],
                       media_dur=probe_duration(src))
             made.append(f"shot: {src.name} @ {start:.2f}s" + (" (sped up / slowed down: Speed window)" if sc.get("retime") else ""))
     if baked:
         t0 = overlay_t0
-        add_video(d, overlay.resolve(), 0.0, dur - t0, at=t0, width=W, height=H,
-                  media_dur=dur - t0, new_track=True)  # the overlay starts at its first drawing
+        ov = add_video(d, overlay.resolve(), 0.0, dur - t0, at=base + t0, width=W, height=H,
+                  media_dur=dur - t0, new_track=True, above=above)  # the overlay starts at its first drawing
+        mine.add(ov["id"])
         made.append(f"overlay: {len(baked)} drawn layer{'s' * (len(baked) != 1)}" + (f" @ {t0:.2f}s" if t0 else ""))
     for L in native:
         png = (grab_dir / L["src"]).resolve()
@@ -294,7 +344,10 @@ def _fill_project(grab_dir, sc, out, native, baked, overlay, overlay_t0):
         rest = L.get("rest") or {}
         ax, ay = L.get("anchor", [50, 50])
         rs, rr = rest.get("scale", 1.0) or 1.0, rest.get("rot", 0.0)
-        seg = add_image(d, png, start, dur - start, ax, ay, L.get("w_pct", 20) / 100 * rs, iw, ih)
+        if add_to:  # (over this shot's overlay and its earlier pictures)
+            above = max((i for i, t in enumerate(d["tracks"]) if any(s["id"] in mine for s in t["segments"])), default=0)
+        seg = add_image(d, png, base + start, dur - start, ax, ay, L.get("w_pct", 20) / 100 * rs, iw, ih, above=above)
+        mine.add(seg["id"])
         seg["clip"]["rotation"] = rr
         seg["clip"]["alpha"] = rest.get("opacity", 1.0)
         keys = _image_keys(L, start, dur, fps, rs, rr)

@@ -57,6 +57,10 @@ def safe_name(name, limit=60):
     return name[:limit] or "untitled"
 
 
+CAPCUT_LOCK = threading.Lock()  # (one shot added to a CapCut project at a time)
+CAPCUT_BACKUPS = ".shtudio-capcut-backups"  # in the library: a project as it was before shots were added to it
+
+
 def spawn(cmd, **kw):
     """Start a helper program (file manager, browser window) without waiting for it, and wait for it in the
     background instead: on Linux / Mac a finished program nobody waits for stays behind as a zombie process,
@@ -497,6 +501,12 @@ class Handler(BaseHTTPRequestHandler):
             if f is None:
                 return self.send_error(404)
             self._send(f.read_bytes(), "image/jpeg", "max-age=60")
+        elif path == "/api/capcut_cover":  # a CapCut project's picture, for the "Send to CapCut" list
+            try:
+                f = presets.capcut.project_dir((parse_qs(urlparse(self.path).query).get("id") or [""])[0]) / "draft_cover.jpg"
+                self._send(f.read_bytes(), "image/jpeg", "max-age=60")
+            except (OSError, ValueError, AttributeError):
+                self.send_error(404)
         elif path.startswith("/kit/"):  # a downloaded Deadlock icon (thumbnails in the Assets panel)
             import kitfetch
             parts = unquote(path[len("/kit/"):]).split("/", 1)
@@ -607,6 +617,12 @@ class Handler(BaseHTTPRequestHandler):
             b = max(a + 0.1, min(float(b), vlen, a + STUDIO_MAX))
             return round(a, 3), round(b, 3)
 
+        if action == "shot_order":
+            order = data.get("order")
+            if not isinstance(order, list) or not all(isinstance(g, str) for g in order):
+                raise ValueError("That isn't a list of shots.")
+            scene.order_shots(folder, order)
+            return {"shots": scene.list_shots(folder, gdir.name)}
         if action == "shot_new":
             a, b = span(data.get("start", meta.get("end", 0)), data.get("end", float(data.get("start", meta.get("end", 0))) + 10))
             n = len(scene.list_shots(folder)) + 1
@@ -695,12 +711,31 @@ class Handler(BaseHTTPRequestHandler):
         elif kind == "capcut":
             if not presets:
                 raise ValueError("The CapCut writer isn't available.")
-            presets.capcut.seed_project()  # (no CapCut projects to start from: say so before drawing anything)
-            native, baked = presets.capcut_split(sc)
+            into, shape = None, True
+            if data.get("into"):  # a project you already have (checked now, before drawing anything)
+                into = presets.capcut.project_dir(data["into"])
+                shape = presets.same_shape(sc, presets.capcut.open_timeline(into))
+            else:
+                presets.capcut.seed_project()  # (no CapCut projects to start from)
+            native, baked = presets.capcut_split(sc, shape)
+
+            def build(overlay_t0=None, overlay=None):
+                with CAPCUT_LOCK:
+                    kept = None
+                    if into and data.get("backup", True):
+                        kept = presets.capcut.backup(into, self.out_dir / CAPCUT_BACKUPS)
+                    elif into and data.get("kept"):  # (the next shot of "Send all": Undo takes all of them out)
+                        kept = self.out_dir / CAPCUT_BACKUPS / into.name / Path(str(data["kept"])).name
+                        kept = kept if kept.is_dir() else None
+                    out, made = presets.scene_to_capcut(gdir, sc, name=safe_name(data["name"]) if data.get("name") else None,
+                                                        overlay_t0=overlay_t0, overlay=overlay, into=into, shape=shape)
+                    if into:
+                        presets.capcut.added(out, presets.capcut.load(out), kept)
+                _mark_capcut(gdir)
+                return {"message": (f"Added to “{out.name}” in CapCut" if into else f"CapCut project “{out.name}”") + " · " + " · ".join(made),
+                        "project": out.name, "backup": kept.name if kept else None}
             if not baked:  # nothing to draw: build the project straight away
-                out, made = presets.scene_to_capcut(gdir, sc)
-                _mark_capcut(gdir)  # (this way went to CapCut too: the shot strip said "animating" before)
-                return {"message": f"CapCut project “{out.name}” · " + " · ".join(made)}
+                return build()
             # (its own file per export, even two in the same second: an earlier project keeps pointing at its own)
             outputs = {"mov": presets.overlay_path(gdir, time.strftime("%Y%m%d-%H%M%S-") + scene.new_id()[:4])}
             outputs["mov"].parent.mkdir(parents=True, exist_ok=True)
@@ -709,11 +744,10 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Unknown render.")
         sid, sess = renderer.begin(gdir, sc, outputs, layers)
         if kind == "capcut":
-            def build():
-                out, made = presets.scene_to_capcut(gdir, sc, overlay_t0=sess.t0, overlay=outputs["mov"])
-                _mark_capcut(gdir)
-                return f"CapCut project “{out.name}” · " + " · ".join(made)
-            sess.after = build
+            def after_capcut():
+                sess.extra = build(sess.t0, outputs["mov"])
+                return sess.extra["message"]
+            sess.after = after_capcut
         else:
             sess.after = after
         return {"sid": sid, "t0": sess.t0, "n": sess.n, "layers": sess.layer_ids, "scene": sc,
@@ -953,8 +987,18 @@ class Handler(BaseHTTPRequestHandler):
                         job["result"] = scene.hero_layer(gdir, take, on_progress=lambda f: job.update(percent=int(f * 100)), **args)
                         return f"{job['result']['seq']['n']} frames"
                     return self._json({"job": background_job(f"Studio heroes {gdir.name}", fn)})
-                if action in ("shots", "shot_new", "shot_trim", "shot_split", "shot_cuts"):
+                if action in ("shots", "shot_new", "shot_trim", "shot_split", "shot_cuts", "shot_order"):
                     return self._json(self._shots(gdir, action, data))
+                if action == "capcut_projects":
+                    return self._json({"projects": presets.capcut.projects()})
+                if action == "capcut_undo":  # right after adding to a project: put it back as it was
+                    pdir = presets.capcut.project_dir(data.get("project"))
+                    bdir = self.out_dir / CAPCUT_BACKUPS / pdir.name / Path(str(data.get("backup"))).name
+                    if not bdir.is_dir():
+                        raise ValueError("That backup isn't there any more.")
+                    with CAPCUT_LOCK:
+                        presets.capcut.restore(pdir, bdir)
+                    return self._json({"ok": True})
                 if action == "dolly_find":  # the take this project's video was copied from, if it's on this PC
                     import dolly
                     v = scene.video_footage(gdir)
@@ -1028,7 +1072,7 @@ class Handler(BaseHTTPRequestHandler):
                     except Exception:
                         sess.cancel()
                         raise
-                    return self._json({"message": msg})
+                    return self._json({"message": msg, **getattr(sess, "extra", {})})
                 if action == "render_cancel":
                     sess = renderer.take(data.get("sid"))
                     if sess:

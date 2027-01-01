@@ -32,7 +32,8 @@ function fxbForget(gone) {
   fxbSaveLists();
 }
 fxbForget((id) => /^fx(win$|:)/.test(id)); // (effects used to be listed here too: they're in Layer effects now)
-const SET_LABEL = { heroes: "Heroes", items: "Items", abilities: "Abilities", "hero cards": "Hero cards" };
+const SET_LABEL = { heroes: "Heroes", items: "Items", abilities: "Abilities", "hero cards": "Hero cards", ranks: "Ranks" };
+const iconName = (set, n) => n.replace(/\.\w+$/, "").replace(set === "ranks" ? /^\d+ / : "", ""); // ("11 Eternus.png": numbered to list in order)
 
 // ---- which layers an item works on (selected, without mattes; some only on text)
 const fxbSelected = () => (S ? selectedLayers().filter((L) => !L.matte) : []);
@@ -153,7 +154,7 @@ function fxbItems() {
     for (const [set, names] of Object.entries(fxbData.icons))
       for (const n of names)
         add({
-          id: `icon:${set}/${n}`, tab: "icons", set, name: n.replace(/\.\w+$/, ""), group: SET_LABEL[set] || set, creates: true,
+          id: `icon:${set}/${n}`, tab: "icons", set, name: iconName(set, n), group: SET_LABEL[set] || set, creates: true,
           img: `/kit/${encodeURIComponent(set)}/${encodeURIComponent(n)}`, hint: `${SET_LABEL[set] || set} icon from the Deadlock wiki: pops in at the playhead.`,
           run: (at) => fxbInsertIcon(set, n, at),
         });
@@ -195,8 +196,8 @@ async function fxbInsertAsset(name, at) {
 async function fxbInsertIcon(set, n, at) {
   const r = await post("/api/kit", { action: "insert", set, name: n, folder: FOLDER, grab: GRAB });
   if (r.error) return toast("⚠ " + esc(r.error));
-  addLayer("image", n.replace(/\.\w+$/, ""), {
-    ...surfaceStick(), src: r.src, w_pct: set === "hero cards" ? 16 : 7, anchor: fxbAt(at),
+  addLayer("image", iconName(set, n), {
+    ...surfaceStick(), src: r.src, w_pct: set === "hero cards" ? 16 : set === "ranks" ? 12 : 7, anchor: fxbAt(at),
     draw: { start: snap(T), end: snap(T + 0.25), ease: "back", mode: "pop" },
   });
 }
@@ -452,7 +453,7 @@ function fxbRender(m, keepFocus = false) {
         : have
           ? `<div class="fxb-sets">${pick("", "All", its.length)}${sets.map((k) => pick(k, SET_LABEL[k] || k, fxbData.icons[k].length)).join("")}</div>` +
             fxbGroups(its.filter((it) => !m.set || it.set === m.set), true) + `<div class="fxb-g">From the Deadlock community wiki<button type="button" data-act="icons-fetch">Check for new icons</button><button type="button" data-act="icons-reload" title="Read the list again">↻</button></div>`
-          : `<div class="fxb-empty">No Deadlock icons on this PC yet.<br><button type="button" class="go" data-act="icons-fetch">Download Deadlock icons</button><br><span style="font-size:11px">Heroes, items and abilities from deadlock.wiki (a few minutes, about 50 MB; only once). <a href="#" data-act="icons-reload">Done? Show them</a></span></div>`;
+          : `<div class="fxb-empty">No Deadlock icons on this PC yet.<br><button type="button" class="go" data-act="icons-fetch">Download Deadlock icons</button><br><span style="font-size:11px">Heroes, items, abilities and ranks from deadlock.wiki (a few minutes, about 50 MB; only once). <a href="#" data-act="icons-reload">Done? Show them</a></span></div>`;
     } else html = fxbGroups(its) || `<p class="fxb-empty">Nothing here yet.</p>`;
   }
   const list = root.querySelector(".fxb-list");

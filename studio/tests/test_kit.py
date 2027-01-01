@@ -17,7 +17,10 @@ from conftest import post
 
 PNG = cv2.imencode(".png", np.full((16, 16, 4), 200, np.uint8))[1].tobytes()
 FILES = {"Minimap icons": ["Abrams.png", "Grey Talon.png", "MapEasyCampIcon.png"], "Hero card images": ["Abrams card.png"],
-         "Item icons": [f"Item {i}.png" for i in range(5)], "Ability icons": ["Siphon Life.png"]}
+         "Item icons": [f"Item {i}.png" for i in range(5)], "Ability icons": ["Siphon Life.png"],
+         "Rank badges": ["Rank Alchemist Badge.png", "Rank Eternus Badge.png", "Rank Eternus Badge.webp", "Rank Eternus Subrank 1 Large Badge.png",
+                         "Rank Initiate Badge.webp", "Rank Obscurus Badge.webp", "Rank11 chalk.webp"]}
+WEBP = cv2.imencode(".webp", np.dstack([np.full((16, 16, 3), 90, np.uint8), np.tile(np.uint8([0, 255]), (16, 8))]))[1].tobytes()
 
 
 def _wiki():
@@ -39,7 +42,7 @@ def _wiki():
                     d["continue"] = {"gcmcontinue": str(start + 2), "continue": "gcmcontinue||"}
                 body = json.dumps(d).encode()
             else:
-                body = PNG
+                body = WEBP if u.path.endswith(".webp") else PNG
             self.send_response(200)
             self.end_headers()
             self.wfile.write(body)
@@ -64,10 +67,14 @@ def test_fetch_icons_from_the_wiki(tmp_path):
     srv = _wiki()
     wiki = f"http://127.0.0.1:{srv.server_port}/api.php"
     r = kitfetch.fetch(tmp_path, wiki=wiki, pause=0)
-    assert r == {"new": 10, "have": 0, "failed": 0}
+    assert r == {"new": 12, "have": 0, "failed": 0}
     ls = kitfetch.listing(tmp_path)
     assert ls["heroes"] == ["Abrams.png", "Grey Talon.png", "MapEasyCampIcon.png"] and len(ls["items"]) == 5
-    assert kitfetch.fetch(tmp_path, wiki=wiki, pause=0)["have"] == 10  # again: nothing re-downloaded
+    assert ls["ranks"] == ["01 Initiate.png", "11 Eternus.png"]  # (today's badges only, in order)
+    im = cv2.imread(str(kitfetch.icon_path(tmp_path, "ranks", "11 Eternus.png")), cv2.IMREAD_UNCHANGED)
+    assert im.shape == (16, 16, 4) and im[0, 0, 3] == 0 and im[0, 1, 3] == 255  # (a PNG, still see-through)
+    assert (kitfetch.icon_path(tmp_path, "ranks", "11 Eternus.png").read_bytes())[:4] == b"\x89PNG"
+    assert kitfetch.fetch(tmp_path, wiki=wiki, pause=0)["have"] == 12  # again: nothing re-downloaded
     assert kitfetch.icon_path(tmp_path, "heroes", "Abrams.png") and not kitfetch.icon_path(tmp_path, "heroes", "../about.txt")
     srv.shutdown()
 
@@ -107,7 +114,11 @@ def test_icons_and_callouts_in_the_studio(server, tmp_path):
             await fx.locator(".fxb-q").fill("grey")
             assert await fx.locator(".fxb-list [data-id]").count() == 1
             await fx.locator(".fxb-q").fill("")
-            assert await fx.locator(".fxb-list [data-id]").count() == 10
+            assert await fx.locator(".fxb-list [data-id]").count() == 12
+            await fx.locator('[data-act="icon-set"][data-set="ranks"]').click()
+            assert await fx.locator(".fxb-list [data-id]").count() == 2 and "11" not in await fx.locator('[data-id="icon:ranks/11 Eternus.png"]').inner_text()
+            await fx.locator('.fxb-list [data-id="icon:ranks/11 Eternus.png"]').dblclick()
+            await pg.wait_for_function("window.studioTest.scene().layers.at(-1).name === 'Eternus'")
             await fx.locator('[data-act="icon-set"][data-set="items"]').click()
             assert await fx.locator(".fxb-list [data-id]").count() == 5
             await fx.locator('.fxb-list [data-id="icon:items/Item 3.png"]').dblclick()

@@ -1,6 +1,6 @@
 """Deadlock icons for the Studio, fetched on your PC from the community wiki (deadlock.wiki).
 
-Nothing from the game is shipped with the Studio: this downloads the wiki's hero, item and ability icons into
+Nothing from the game is shipped with the Studio: this downloads the wiki's hero, item, ability and rank icons into
 your library folder (<library>/.vidgrab-kit/<set>/<Name>.png) for your own videos. Files you already have are
 skipped, so running it again only picks up new heroes / items."""
 import http.client
@@ -19,7 +19,12 @@ SETS = {  # folder -> the wiki's file category
     "hero cards": "Hero card images",
     "items": "Item icons",
     "abilities": "Ability icons",
+    "ranks": "Rank badges",
 }
+# The ranks since July 30, 2026, lowest first. The category also holds the old badges and names (Alchemist, Arcanist,
+# Archon…) as "Rank X Badge.png": only the .webp ones are in the game now.
+RANKS = ["Initiate", "Seeker", "Acolyte", "Sentinel", "Mystic", "Ritualist", "Emissary", "Oracle", "Phantom", "Ascendant", "Eternus"]
+RANK_FILES = {f"Rank {n} Badge.webp": f"{i:02d} {n}.png" for i, n in enumerate(RANKS, 1)}  # (numbered: they list in order)
 UA = "Shtudio/1.0 (personal video editing; icon fetch)"
 MAX_BYTES = 4 * 1024 * 1024  # an icon bigger than this is skipped
 
@@ -71,12 +76,24 @@ def safe_name(name):
     return stem + ext
 
 
+def _png(data):
+    """The same picture as a PNG, see-through parts kept (the wiki has the rank badges as WebP, CapCut wants PNG)."""
+    import cv2
+    import numpy as np
+    im = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
+    if im is None:
+        raise ValueError("not a picture")
+    return cv2.imencode(".png", im)[1].tobytes()
+
+
 def fetch(library, sets=None, wiki=WIKI, on_progress=None, pause=0.05):
     """Download the icon sets into the library. -> {"new": n, "have": n, "failed": n}"""
     root = Path(library) / KIT_DIR
     plan = []
     for folder in sets or SETS:
         files = list_files(SETS[folder], wiki)
+        if folder == "ranks":
+            files = [(RANK_FILES[n], u) for n, u in files if n in RANK_FILES]
         plan += [(folder, n, u) for n, u in files]
     new = have = failed = 0
     for i, (folder, name, url) in enumerate(plan):
@@ -90,6 +107,8 @@ def fetch(library, sets=None, wiki=WIKI, on_progress=None, pause=0.05):
                 data = _get(url)
                 if len(data) > MAX_BYTES:
                     raise ValueError("too big")
+                if folder == "ranks":
+                    data = _png(data)
                 part = f.with_name(f.name + ".part")
                 part.write_bytes(data)
                 part.replace(f)  # (only a complete download gets the real name)

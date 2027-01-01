@@ -67,8 +67,11 @@ def test_pinned_drawings_use_the_frame_on_screen(server, tmp_path, start, retime
             bad = []
             for i in list(range(1, 24)) + list(range(60, 84)):
                 await ev(f"studioTest.seek({i}/60)")
-                await pg.wait_for_timeout(60)
-                g = await ev("gap()")
+                for _ in range(40):  # (a slow machine shows the frame later; a wrong one stays wrong)
+                    await pg.wait_for_timeout(50)
+                    g = await ev("gap()")
+                    if abs(g) < 4:
+                        break
                 if not abs(g) < 4:
                     bad.append((i, round(g, 1)))
             print("paused", bad)

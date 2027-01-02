@@ -301,10 +301,11 @@ class Library:
         key = self.db["settings"].get("freesound_key")
         if not key:
             raise ValueError("Add your free Freesound API key first (Freesound ▸ Change key).")
-        flt = "duration:[0 TO %g]" % max_dur if max_dur else ""
-        params = {"query": q, "page": page, "page_size": 30, "token": key, "filter": flt,
+        params = {"query": q, "page": page, "page_size": 30, "token": key,
                   "fields": "id,name,duration,license,username,previews,tags,url,num_downloads,avg_rating"}
-        url = f"{api}/search/text/?{urllib.parse.urlencode(params)}"
+        if max_dur:  # (only when there is one: Freesound answers 400 "Invalid filter" to an empty filter=)
+            params["filter"] = "duration:[0 TO %g]" % max_dur
+        url = f"{api}/search/?{urllib.parse.urlencode(params)}"
         d = _get_json(url)
         out = []
         for r in d.get("results", []):
@@ -413,7 +414,13 @@ def _get_json(url):
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):
             raise ValueError("Freesound refused the API key: check it (Freesound ▸ Change key).") from exc
-        raise ValueError(f"Freesound said {exc.code}.") from exc
+        if exc.code == 429:
+            raise ValueError("Freesound's limit for free keys is used up for now: try again in a minute.") from exc
+        try:  # (it says what's wrong)
+            why = str(json.loads(exc.read(4000).decode("utf-8")).get("detail") or "")[:200]
+        except (ValueError, AttributeError, OSError):
+            why = ""
+        raise ValueError(f"Freesound said no ({exc.code}){': ' + why if why else ''}") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise ValueError("Couldn't reach Freesound: check the internet connection.") from exc
 

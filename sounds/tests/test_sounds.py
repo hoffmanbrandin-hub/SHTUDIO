@@ -93,10 +93,16 @@ def _freesound(saved_preview):
         def do_GET(self):
             u = urllib.parse.urlparse(self.path)
             q = dict(urllib.parse.parse_qsl(u.query))
-            if u.path.startswith("/search/text/"):
+            if u.path == "/search/":
+                raw = urllib.parse.parse_qs(u.query, keep_blank_values=True)
                 if q.get("token") != "KEY":
                     self.send_response(401)
                     self.end_headers()
+                    return
+                if "filter" in raw and not raw["filter"][0].strip():  # (as the real one does)
+                    self.send_response(400)
+                    self.end_headers()
+                    self.wfile.write(b'{"detail": "Invalid filter."}')
                     return
                 port = srv.server_port
                 res = [{"id": 11, "name": "Whoosh Fast.wav", "duration": 0.9, "username": "anna",
@@ -128,6 +134,9 @@ def test_freesound_search_save_and_credits(lib, tmp_path):
     lib.db["settings"]["freesound_key"] = "KEY"
     r = lib.freesound_search("whoosh", api=api)["results"]
     assert [x["license_short"] for x in r] == ["CC BY", "CC0"]
+    assert len(lib.freesound_search("whoosh", max_dur=3, api=api)["results"]) == 2
+    with pytest.raises(ValueError, match=r"\(400\): Invalid filter"):  # (an error says what Freesound said)
+        sounds._get_json(api + "/search/?token=KEY&filter=")
     keys = [lib.freesound_save(x) for x in r]
     it = lib.item(keys[0])
     assert it["pack"] == "Freesound" and it["info"]["author"] == "anna" and "whoosh" in it["tags"] and it["dur"] > 0.5

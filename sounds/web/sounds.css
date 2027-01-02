@@ -95,3 +95,4 @@ dialog input[type="text"] { width: 100%; }
 .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
 #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #111; border: 1px solid var(--line); padding: 8px 14px; border-radius: 8px; z-index: 6; max-width: 80vw; }
 .vol { display: flex; align-items: center; gap: 6px; }
+#dlg-browse { margin-top: 8px; }

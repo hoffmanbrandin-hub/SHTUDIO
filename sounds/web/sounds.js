@@ -321,18 +321,32 @@ function copy(text, msg) {
     () => dialog("Copy this", `<textarea readonly>${esc(text)}</textarea>`),
   );
 }
-$("add-folder").onclick = () =>
+async function addFolder(path) {
+  const r = await post({ action: "add_folder", path });
+  if (r.error) return toast("⚠ " + esc(r.error), 6000), false;
+  toast("Reading the folder's sounds…");
+  overview();
+}
+$("add-folder").onclick = () => {
+  const desk = window.shtudioDesktop;
   dialog(
     "Add a folder",
-    `<p>Paste a folder's path (in Explorer: click the address bar, Ctrl+C). Every sound in it and its sub-folders becomes searchable; nothing is moved or changed.</p><input type="text" id="dlg-path" placeholder="C:\\Users\\you\\Documents\\Splice\\Samples" spellcheck="false">`,
-    async () => {
-      const r = await post({ action: "add_folder", path: $("dlg-path").value });
-      if (r.error) return toast("⚠ " + esc(r.error)), false;
-      toast("Reading the folder's sounds…");
-      overview();
-    },
+    `<p>Pick a folder, or paste its path (in Explorer: click the address bar, Ctrl+C). Every sound in it and its sub-folders becomes searchable; nothing is moved or changed.</p><input type="text" id="dlg-path" placeholder="C:\\Users\\you\\Documents\\Splice\\Samples" spellcheck="false">`,
+    () => addFolder($("dlg-path").value),
     "Add folder",
   );
+  if (!desk?.pickFolder) return;
+  const b = document.createElement("button"); // (the app: pick it in the normal Windows window)
+  b.type = "button";
+  b.id = "dlg-browse";
+  b.textContent = "Browse…";
+  b.onclick = async () => {
+    const p = await desk.pickFolder("sounds");
+    if (p) $("dlg-path").value = p;
+    $("dlg-path").focus();
+  };
+  $("dlg-path").after(b);
+};
 
 // ---------------------------------------------------------------- dialog
 function dialog(title, html, onOk, okLabel = "OK") {

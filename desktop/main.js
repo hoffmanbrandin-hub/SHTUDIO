@@ -135,9 +135,22 @@ ipcMain.on("prompt", (e, message, value) => {
   w.loadFile(path.join(__dirname, "prompt.html"));
 });
 
-// ---- Import folder: the normal Windows folder picker, starting where Dolly saves its takes
-ipcMain.handle("pick-folder", async (e) => {
+// ---- right-click in a text box: Cut / Copy / Paste (Electron shows nothing by itself). Pages with their own menu keep it
+app.on("web-contents-created", (_e, wc) =>
+  wc.on("context-menu", (_ev, p) => {
+    const items = p.isEditable
+      ? [{ role: "cut", enabled: p.editFlags.canCut }, { role: "copy", enabled: p.editFlags.canCopy }, { role: "paste", enabled: p.editFlags.canPaste }, { type: "separator" }, { role: "selectAll" }]
+      : p.selectionText.trim() ? [{ role: "copy" }] : [];
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: BrowserWindow.fromWebContents(wc) || undefined });
+  }));
+
+// ---- the normal Windows folder picker: for a Dolly take (starts where Dolly saves them) or a folder of sounds
+ipcMain.handle("pick-folder", async (e, what) => {
   if (!ours(e.senderFrame.url)) return null;
+  if (what === "sounds") {
+    const s = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Pick a folder of sounds", buttonLabel: "Add folder", properties: ["openDirectory"] });
+    return s.canceled ? null : s.filePaths[0];
+  }
   const shots = path.join(app.getPath("documents"), "DeadlockDolly", "Shots");
   const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
     title: "Pick the Dolly take's folder", buttonLabel: "Import", properties: ["openDirectory"], ...(fs.existsSync(shots) ? { defaultPath: shots } : {}),

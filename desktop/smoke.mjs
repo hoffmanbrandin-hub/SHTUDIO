@@ -95,6 +95,32 @@ try {
     await launcher.click(`.app[data-app="${k}"]`);
     await until(`${k} opens`, async () => app.windows().some((w) => w.url().includes(`:${PORT + (k === "sounds" ? 2 : 3)}/`)), 20);
   }
+  // Sounds ▸ Add a folder: Browse fills the path in, Ctrl+V pastes one, and right-click has a Paste
+  {
+    const snd = app.windows().find((w) => w.url().includes(`:${PORT + 2}/`)), dir = path.join(tmp, "SOUND BANK");
+    fs.mkdirSync(dir);
+    await app.evaluate(({ dialog, clipboard, Menu }, d) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] });
+      clipboard.writeText(d);
+      const real = Menu.buildFromTemplate;
+      globalThis.menus = [];
+      Menu.buildFromTemplate = (t) => (globalThis.menus.push(t.map((x) => x.role || "-").join(" ")), { popup() {} });
+      globalThis.menuBack = () => (Menu.buildFromTemplate = real);
+    }, dir);
+    await snd.click("#add-folder");
+    await snd.click("#dlg-browse");
+    await snd.waitForFunction((d) => document.getElementById("dlg-path").value === d, dir, { timeout: 10000 });
+    ok("Sounds: Browse picks a folder", true);
+    await snd.fill("#dlg-path", "");
+    await snd.click("#dlg-path", { button: "right" });
+    await until("right-click in a text box offers Paste", () => app.evaluate(() => globalThis.menus.some((m) => m.includes("paste"))), 10);
+    await app.evaluate(() => globalThis.menuBack());
+    await snd.focus("#dlg-path");
+    await snd.keyboard.press("Control+v");
+    await until("Ctrl+V pastes the path", async () => (await snd.inputValue("#dlg-path")) === dir, 10);
+    await snd.click("#dlg-ok");
+    await until("the folder is added", async () => (await snd.textContent("#folders")).includes("SOUND BANK"), 10);
+  }
   // tracking a video whose last frame is a hair short of its length (the tracker once waited at 99% for ever here)
   const post = (p, body, type = "application/json") => fetch(home + p, { method: "POST", headers: { "Content-Type": type }, body }).then((r) => r.json());
   const ff = exe ? path.join(path.dirname(path.resolve(exe)), "resources", "runtime", "ffmpeg", "bin", "ffmpeg.exe") : "ffmpeg", clip = path.join(tmp, "clip.mp4");

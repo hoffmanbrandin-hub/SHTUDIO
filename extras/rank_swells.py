@@ -28,6 +28,11 @@ def verb(x,rt):
     for c in(0,1):
         ir=F(rng.standard_normal(n)*np.exp(-6.9*t/rt)*np.minimum(1,t/.06),180,2600);ir/=np.sqrt((ir**2).sum());y[:,c]=fftconvolve(x[:,c],ir)[:N]
     return y
+def verb_hi(x,rt):
+    n=int(rt*1.3*SR);t=np.arange(n)/SR;y=np.zeros_like(x)
+    for c in(0,1):
+        ir=F(rng.standard_normal(n)*np.exp(-6.9*t/rt)*np.minimum(1,t/.05),1200,9000);ir/=np.sqrt((ir**2).sum());y[:,c]=fftconvolve(x[:,c],ir)[:N]
+    return y
 fr=lambda f:f/60; x=np.zeros((N,2))
 # (each starts just before its badge lights and is fullest as the glow is)
 for t0,sts,rise,hold,fall,bright,g,s,sg in(
@@ -35,7 +40,18 @@ for t0,sts,rise,hold,fall,bright,g,s,sg in(
     (fr(294),[3,8,12,15],.42,.08,.5,7,-28,51.9,-24.5),
     (fr(326),[0,7,12,15,19,23],.50,.25,1.05,9,-24,36.7,-19)):
     x+=pad(sts,t0,rise,hold,fall,bright)*db(g)*1.4+sub(t0+.04,rise,fall*.9,s)*db(sg)+air(t0-.15,rise+.15,fall*.5,350,1700)*db(g-13)
-x=np.stack([F(x[:,c]*.9+2.3*F(x[:,c],260,2200,1),30,3800,2) for c in(0,1)],1); x=x+verb(x,3.2)*.5
+def shine(sts,t0,rise,hold,fall,g):   # light on metal: high, slow, never struck; each tone drifts in and out on its own
+    e=shape(t0,rise,hold,fall); out=np.zeros((N,2))
+    for k,st in enumerate(sts):
+        for c in(0,1):
+            f=note(st)*(1+rng.uniform(-.0012,.0012)); w=.62+.38*np.sin(2*np.pi*rng.uniform(.5,1.3)*T+rng.uniform(0,6)); out[:,c]+=np.sin(2*np.pi*f*T+rng.uniform(0,6))*w*.8**k
+    a=air(t0,rise,fall*.8,5200,11500); sweep=.35+.65*np.exp(-((T-t0-rise)/.45)**2)   # a breath of sparkle as the glow peaks
+    return out/np.sqrt((out**2).mean(1)).max()*e[:,None]*db(g)+a*sweep[:,None]*db(g-5)
+hi=shine([48,55,60],fr(262),.40,.05,.5,-45)+shine([51,56,60,63],fr(298),.40,.08,.55,-42)+shine([48,55,60,63,67,71],fr(330),.48,.3,1.15,-36.5)
+hi=(hi+verb_hi(hi,2.6)*.55)*db(4.5)
+x=x*db(-3.5)
+x=np.stack([F(x[:,c]*.9+2.3*F(x[:,c],260,2200,1),30,3800,2) for c in(0,1)],1); x=x+verb(x,3.2)*.5+hi
 m=int(.9*SR); end=np.ones(N); end[-m:]=.5+.5*np.cos(np.linspace(0,np.pi,m)); x*=end[:,None]
+p=f"{O}/stems/3 Sheen.wav"; y=rd(p); k=np.clip((T-4.1)/.5,0,1); save(p,y*(.5+.5*np.cos(np.pi*k))[:,None])   # its rough tail is out of the way before the swells
 S=[rd(f"{O}/stems/{n}.wav") for n in("1 Spins","2 Names and numbers","3 Sheen","5 Room")]
 save(f"{O}/stems/4 Light ups.wav",x); save(f"{O}/Rank ladder sound.wav",sum(S)+x)

@@ -92,7 +92,7 @@ toll(a3,note(12),db(-9),.25); clang(a3,note(12)*2.3,db(-14),.5); toll(a3+.03,not
 t=T(8); dr=sum(g*np.sin(2*np.pi*note(s)*(1+.002*np.sin(2*np.pi*.11*t+s))*t+s) for s,g in((-12,.7),(0,.6),(7,.22),(12,.1))); dr=grit(dr*(.75+.25*np.sin(2*np.pi*.23*t)),1.8)
 swell=np.minimum(1,t/.7)*(.55+.45*np.clip((t-2.6)/2.6,0,1))*np.where(t>a3,np.maximum(.45,np.exp(-(t-a3)*.9)),1)
 for c in(0,1): bed[:,c]+=dr*swell*db(-25)+sweep_noise(8,210+90*np.sin(2*np.pi*.17*t+c*1.3),1.1)*swell*db(-31)
-for k in range(150): u=rng.uniform(0,7.6); b=T(.004); add(bed,fade(rng.standard_normal(len(b))*np.exp(-b*1400),.0002,.001),u,db(rng.uniform(-40,-24)),rng.uniform(-.8,.8))
+for k in range(150): u=rng.uniform(0,7.6); b=T(.004); add(bed if u<2.2 else np.zeros((N,2)),fade(rng.standard_normal(len(b))*np.exp(-b*1400),.0002,.001),u,db(rng.uniform(-40,-24)),rng.uniform(-.8,.8))
 # ---- rooms, one master level for everything, and a clean end
 stems={"1 Spins":spin+verb(spin,1.2,hi=2600)*.2,"2 Names and numbers":pops+verb(pops,1.3,.018,200,3000)*.28,"3 Sheen":sheen+verb(sheen,2.2,.02,300,4200)*.5,"4 Light ups":lit+verb(lit,2.8,.025,130,3200)*.42,"5 Room":bed}
 def eq(x,low,mid): return np.stack([low*x[:,c]+(mid-low)*filt(x[:,c],260,5200,1) for c in (0,1)],1)   # mids forward: phones play nothing under 250 Hz
